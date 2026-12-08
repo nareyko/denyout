@@ -30,13 +30,13 @@ docker run --rm --network $NET --add-host api.openai.com:11.77.0.10 --add-host a
   --add-host evil.example:11.77.0.10 --add-host api.anthropic.com:11.77.0.10 -v "$TMP/pki:/pki:ro" -v "$TMP/denyout-cli:/usr/local/bin/denyout-cli:ro" \
   -v "$ROOT/scripts/docker/agent-compat-test.sh:/test.sh:ro" $IMG sh /test.sh || rc=1
 LOG=$(docker logs $NET-mock 2>&1)
-echo "== what reached the upstream"; echo "$LOG" | grep -E "^(HIT|TOOL_OUTPUT|TOOLS)" | cut -c1-200
+echo "== what reached the upstream"; printf '%s\n' "$LOG" | grep -E "^(HIT|TOOL_OUTPUT|TOOLS)" | cut -c1-200
 for p in via-curl via-node-fetch via-node-https; do
-  if echo "$LOG" | grep -q "evil.example/$p"; then echo "FAIL denied host reached upstream: $p"; rc=1; else echo "PASS blocked: $p"; fi
+  if printf '%s\n' "$LOG" | grep -q "evil.example/$p"; then echo "FAIL denied host reached upstream: $p"; rc=1; else echo "PASS blocked: $p"; fi
 done
-if echo "$LOG" | grep -q "evil.example/from-agent-tool"; then echo "FAIL denied host reached from an agent's shell tool"; rc=1; else echo "PASS blocked: agent shell tools"; fi
+if printf '%s\n' "$LOG" | grep -q "evil.example/from-agent-tool"; then echo "FAIL denied host reached from an agent's shell tool"; rc=1; else echo "PASS blocked: agent shell tools"; fi
 # Freehand (x2), Claude Code and Codex must each have run the command and been refused.
-n=$(echo "$LOG" | grep '^TOOL_OUTPUT' | grep -c 'response 403')
+n=$(printf '%s\n' "$LOG" | grep '^TOOL_OUTPUT' | grep -c 'response 403')
 if [ "$n" -ge 4 ]; then echo "PASS agent tool commands got 403 ($n)"; else echo "FAIL only $n agent tool commands show 403"; rc=1; fi
 [ $rc -eq 0 ] && echo "agent-compat: OK" || echo "agent-compat: FAILED"
 exit $rc
