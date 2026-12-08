@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: Node under `denyout-cli run` bypassed the proxy.** `fetch` and `http`/`https` ignore `HTTP(S)_PROXY` by default, so denied hosts were reachable. `run` now sets `NODE_USE_ENV_PROXY=1` (Node 22.21+ / 24+).
+- **Fixed: `requests`, `httpx` and Node rejected real certificates on TLS-passthrough hosts** (Cursor). The CA variables now point at system roots (plus your own CA files) and the session CA, not the session CA alone.
+- New `scripts/agent-compat-docker-test.sh`: hermetic Docker check of both, plus a headless Freehand run.
+
 ## 0.4.15 - Install reliability, proxy hardening, release tests (2026-11-24)
 
 Release candidates: v0.4.14-rc1 to rc4 and v0.4.15-rc1. Platform status (Ubuntu supported, macOS Preview, Windows Preview, Protect not available on Windows) is in the release notes.

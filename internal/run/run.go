@@ -112,9 +112,13 @@ func childEnv(base []string, proxyURL, sessionID string, ca *proxy.SessionCA) []
 	skip := map[string]struct{}{
 		"HTTP_PROXY": {}, "HTTPS_PROXY": {}, "http_proxy": {}, "https_proxy": {},
 		"ALL_PROXY": {}, "all_proxy": {}, "NO_PROXY": {}, "no_proxy": {},
-		"SSL_CERT_FILE": {}, "REQUESTS_CA_BUNDLE": {}, "CURL_CA_BUNDLE": {},
-		"NODE_EXTRA_CA_CERTS": {}, "GIT_SSL_CAINFO": {},
-		"DENYOUT_SESSION_ID": {}, "DENYOUT_PROXY": {},
+		"DENYOUT_SESSION_ID": {}, "DENYOUT_PROXY": {}, "NODE_USE_ENV_PROXY": {},
+	}
+	// Trust variables are replaced only when we intercept; otherwise the user's own stay.
+	if ca != nil {
+		for _, k := range caEnvKeys {
+			skip[k] = struct{}{}
+		}
 	}
 	for _, e := range base {
 		key := e
@@ -135,16 +139,14 @@ func childEnv(base []string, proxyURL, sessionID string, ca *proxy.SessionCA) []
 		"no_proxy=localhost,127.0.0.1,::1",
 		"DENYOUT_SESSION_ID="+sessionID,
 		"DENYOUT_PROXY="+proxyURL,
+		// Node ignores HTTP(S)_PROXY for fetch and http/https without this (Node 22.21+ / 24+).
+		"NODE_USE_ENV_PROXY=1",
 	)
 	if ca != nil {
-		p := ca.CertFile()
-		out = append(out,
-			"SSL_CERT_FILE="+p,
-			"REQUESTS_CA_BUNDLE="+p,
-			"CURL_CA_BUNDLE="+p,
-			"NODE_EXTRA_CA_CERTS="+p,
-			"GIT_SSL_CAINFO="+p,
-		)
+		p := trustBundle(base, ca.CertFile())
+		for _, k := range caEnvKeys {
+			out = append(out, k+"="+p)
+		}
 	}
 	return out
 }

@@ -16,7 +16,9 @@ Short honest list. Full discussion: [GitHub Issues](https://github.com/nareyko/d
 
 10. **Residual (see [security review](security-review-2026-11.md)):** no IPv6 inside the TUN data plane itself (IPv6 stays on the nft redirect path), DNS and non-80/443 TCP are not covered, Sigstore signature verification in `install.sh` needs `cosign` installed, `srt` sandbox does not restrict file reads by default.
 
-11. **WebSocket and other `Upgrade` requests through MITM** are answered 501 (the proxy does not tunnel upgraded connections). Plain HTTPS works; tools that need a WebSocket on a non-passthrough host will fail under `run` or Protect. Add the host to TLS passthrough if you need it.
+11. **WebSocket and other `Upgrade` requests through MITM** are answered 501 (the proxy does not tunnel upgraded connections). Plain HTTPS works; tools that need a WebSocket on a non-passthrough host will fail under `run` or Protect. There is no per-host passthrough setting (only Cursor hosts are built in); the whole run can use `--tls-mode=passthrough`, which keeps host rules but turns off URL and body scanning.
+
+12. **`run` is cooperative.** It relies on `HTTP(S)_PROXY`. Node reads it only from 22.21 / 24 (DenyOut sets `NODE_USE_ENV_PROXY=1`); older Node, and any program that opens its own sockets, connects directly. Use Protect or a sandbox when that matters.
 
 ## Reporting
 
