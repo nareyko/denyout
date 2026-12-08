@@ -6,7 +6,7 @@ require (
 	github.com/gen2brain/beeep v0.11.3
 	github.com/gogpu/systray v0.3.0
 	github.com/google/uuid v1.6.0
-	github.com/quic-go/quic-go v0.65.0
+	github.com/quic-go/quic-go v0.66.0
 	github.com/santhosh-tekuri/jsonschema/v5 v5.3.1
 	github.com/wailsapp/wails/v2 v2.17.1
 	golang.org/x/net v0.63.0
