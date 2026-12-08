@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.16 - Node no longer bypasses run; CA bundle for child tools (2026-12-08)
 
 - **Fixed: Node under `denyout-cli run` bypassed the proxy.** `fetch` and `http`/`https` ignore `HTTP(S)_PROXY` by default, so denied hosts were reachable. `run` now sets `NODE_USE_ENV_PROXY=1` (Node 22.21+ / 24+).
 - **Fixed: `requests`, `httpx` and Node rejected real certificates on TLS-passthrough hosts** (Cursor). The CA variables now point at system roots (plus your own CA files) and the session CA, not the session CA alone.
