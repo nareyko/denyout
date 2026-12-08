@@ -44,5 +44,18 @@ OPENAI_API_KEY=sk-test-not-a-real-key timeout 90 denyout-cli run -- freehand -p 
 rc=$?
 if [ $rc -eq 0 ] && grep -q FINISHED fh2.out; then ok "freehand default provider"; else bad "freehand default provider rc=$rc"; fi
 grep -iE "websocket|falling back|error" fh2.err | head -5
-echo "== audit"; find /root -name audit.jsonl -exec cat {} + | grep -E "cursor|evil" | cut -c1-330 | head -12
+agent() { # name, command...
+  n=$1; shift
+  timeout 120 denyout-cli run -- "$@" >$n.out 2>$n.err </dev/null
+  rc=$?
+  if [ $rc -eq 0 ] && grep -q FINISHED $n.out; then ok "$n completed a tool-call round trip"
+  else bad "$n rc=$rc"; tail -8 $n.out $n.err | cut -c1-300; fi
+}
+echo "== Claude Code: one headless task through run (mock api.anthropic.com)"
+ANTHROPIC_API_KEY=sk-ant-test-not-a-real-key agent claude claude -p "run the check" --allowedTools Bash
+echo "== Codex: one headless task through run (mock api.openai.com)"
+CODEX_API_KEY=sk-test-not-a-real-key OPENAI_API_KEY=sk-test-not-a-real-key \
+  agent codex codex exec --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox -m mock "run the check"
+echo "== hosts denied during the agent runs"
+find /root -name audit.jsonl -exec cat {} + | grep '"verdict":"deny"' | grep -o '"dest_host":"[^"]*"' | sort | uniq -c
 exit $fail

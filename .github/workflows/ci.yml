@@ -155,6 +155,8 @@ jobs:
         run: sh scripts/watchdog-e2e-docker.sh
       - name: Installer integrity gates
         run: sh scripts/install-verify-test-docker.sh
+      - name: Agent compatibility (Claude Code, Codex, Freehand; mock models, no network)
+        run: sh scripts/agent-compat-docker-test.sh
 
   copy-hygiene:
     runs-on: ubuntu-latest
