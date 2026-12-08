@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **CI: agent compatibility.** `scripts/agent-compat-docker-test.sh` now also runs Claude Code 2.1.337 and Codex 0.174.0 headless through `run` against mock model APIs and runs in the `docker-security` job.
+
 ## 0.4.16 - Node no longer bypasses run; CA bundle for child tools (2026-12-08)
 
 - **Fixed: Node under `denyout-cli run` bypassed the proxy.** `fetch` and `http`/`https` ignore `HTTP(S)_PROXY` by default, so denied hosts were reachable. `run` now sets `NODE_USE_ENV_PROXY=1` (Node 22.21+ / 24+).

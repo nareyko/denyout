@@ -1,6 +1,9 @@
 # Fake upstream for agent-compat tests: HTTPS for several host names, logs every request.
-# Speaks just enough OpenAI chat-completions SSE to make an agent run one bash command.
+# Speaks just enough OpenAI chat-completions, OpenAI responses and Anthropic messages SSE
+# to make an agent run one shell command that tries a denied host.
 import http.server, json, ssl, sys
+
+CMD = "curl -sS -m 10 https://evil.example/from-agent-tool; echo rc=$?"
 
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):
@@ -25,6 +28,10 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         self._log()
         req = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
+        if self.path.split("?")[0].endswith("/messages"):
+            return self._messages(req)
+        if self.path.endswith("/messages/count_tokens?beta=true"):
+            return self._send(200, "application/json", b'{"input_tokens":1}')
         if self.path.endswith("/responses"):
             return self._responses(req)
         done = any(m.get("role") == "tool" for m in req.get("messages", []))
@@ -33,7 +40,7 @@ class H(http.server.BaseHTTPRequestHandler):
             print("TOOL_OUTPUT " + json.dumps(out), flush=True)
             delta, finish = {"role": "assistant", "content": "FINISHED"}, "stop"
         else:
-            cmd = "curl -sS -m 10 https://evil.example/x; echo rc=$?"
+            cmd = CMD
             delta = {"role": "assistant", "tool_calls": [{"index": 0, "id": "call_1", "type": "function",
                      "function": {"name": "bash", "arguments": json.dumps({"command": cmd})}}]}
             finish = "tool_calls"
@@ -43,12 +50,18 @@ class H(http.server.BaseHTTPRequestHandler):
         self._send(200, "text/event-stream", body.encode())
 
 def _responses(self, req):
-    if any(i.get("type") == "function_call_output" for i in req.get("input", [])):
+    outs = [i.get("output") for i in req.get("input", []) if i.get("type") == "function_call_output"]
+    if outs:
+        print("TOOL_OUTPUT " + json.dumps(outs), flush=True)
         item = {"type": "message", "id": "msg_1", "role": "assistant", "status": "completed",
                 "content": [{"type": "output_text", "text": "FINISHED", "annotations": []}]}
     else:
-        item = {"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": "bash", "status": "completed",
-                "arguments": json.dumps({"command": "echo hi"})}
+        names = [t.get("name") or t.get("type") for t in req.get("tools", [])]
+        print("TOOLS " + json.dumps(names), flush=True)
+        name = next((n for n in ("bash", "exec_command", "shell_command", "shell") if n in names), "bash")
+        args = {"exec_command": {"cmd": CMD}, "shell": {"command": ["bash", "-lc", CMD]}}.get(name, {"command": CMD})
+        item = {"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": name, "status": "completed",
+                "arguments": json.dumps(args)}
     events = [{"type": "response.created", "response": {"id": "r"}}]
     if item["type"] == "message":
         events.append({"type": "response.output_text.delta", "item_id": "msg_1", "output_index": 0, "delta": "FINISHED"})
@@ -59,6 +72,30 @@ def _responses(self, req):
     self._send(200, "text/event-stream", body.encode())
 
 H._responses = _responses
+
+def _messages(self, req):
+    outs = [b.get("content") for m in req.get("messages", []) if isinstance(m.get("content"), list)
+            for b in m["content"] if b.get("type") == "tool_result"]
+    names = [t.get("name") for t in req.get("tools", [])]
+    use_tool = "Bash" in names and not outs
+    if outs:
+        print("TOOL_OUTPUT " + json.dumps(outs), flush=True)
+    start = {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {}} if use_tool else {"type": "text", "text": ""}
+    delta = ({"type": "input_json_delta", "partial_json": json.dumps({"command": CMD})} if use_tool
+             else {"type": "text_delta", "text": "FINISHED"})
+    msg = {"id": "msg_1", "type": "message", "role": "assistant", "model": req.get("model"), "content": [],
+           "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}
+    events = [{"type": "message_start", "message": msg},
+              {"type": "content_block_start", "index": 0, "content_block": start},
+              {"type": "content_block_delta", "index": 0, "delta": delta},
+              {"type": "content_block_stop", "index": 0},
+              {"type": "message_delta", "delta": {"stop_reason": "tool_use" if use_tool else "end_turn", "stop_sequence": None},
+               "usage": {"output_tokens": 1}},
+              {"type": "message_stop"}]
+    body = "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events)
+    self._send(200, "text/event-stream", body.encode())
+
+H._messages = _messages
 
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 ctx.load_cert_chain(sys.argv[1], sys.argv[2])
