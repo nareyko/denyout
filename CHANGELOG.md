@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.4.17 - Dependency updates, agent compatibility CI (2026-12-09)
 
+- **Dependencies.** Go: `x/net` 0.63, `quic-go` 0.66, `sqlite` 1.64. Frontend: `vite` 8.4, `@vitejs/plugin-react` 6.3.1, `@types/react`. CI and release actions: `setup-go` 7, `setup-node` 7.2, `cosign-installer` 3.10.1, `action-gh-release` 3. No behaviour change in the binary.
 - **CI: agent compatibility.** `scripts/agent-compat-docker-test.sh` now also runs Claude Code 2.1.337 and Codex 0.174.0 headless through `run` against mock model APIs and runs in the `docker-security` job.
 
 ## 0.4.16 - Node no longer bypasses run; CA bundle for child tools (2026-12-08)
