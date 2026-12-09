@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.19 - Scanner and port 80 hardening (unreleased)
+## 0.4.19 - Scanner and port 80 hardening (2026-12-09)
 
 - **Security: the body scanner no longer skips bodies by `Content-Type`.** A secret sent as `image/png`, `application/zip` and similar types was not scanned. Every request body is scanned now (first `body_scan_max_bytes`, as before).
 - **Security: stacked `Content-Encoding` (`gzip, identity`) is decoded for the scan.** `br` and `zstd` are still scanned as raw bytes only (see known issues).
