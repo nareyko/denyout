@@ -20,6 +20,14 @@ Short honest list. Full discussion: [GitHub Issues](https://github.com/nareyko/d
 
 12. **`run` is cooperative.** It relies on `HTTP(S)_PROXY`. Node reads it only from 22.21 / 24 (DenyOut sets `NODE_USE_ENV_PROXY=1`); older Node, and any program that opens its own sockets, connects directly. Use Protect or a sandbox when that matters.
 
+13. **Body and URL scanner gaps (open after 0.4.18).** The body scanner can be evaded by an unusual `Content-Type`, a payload past the first 64 KB, or `br`/`zstd` content encoding. `deny *.evil.com` does not match the apex `evil.com` (add it as its own rule). Treat the scanner as a seatbelt for accidental leaks, not as a barrier against an agent that tries to hide data.
+
+14. **Transparent HTTP on port 80 (Protect) is less hardened than HTTPS.** No idle timeouts, no `Expect: 100-continue` handling, and redirects to denied hosts are not stripped. Host rules still apply.
+
+15. **Unusual IPv4 spellings.** Decimal or hex forms of an address (for example `2130706433`) can be resolved differently by a CGO build (the desktop GUI) than by the proxy's own check. Pure Go builds (`denyout-cli`) are not affected. `::` with `allow_private` is also treated too loosely.
+
+16. **Small items:** a short HTTP/1.0 request can stall the first read for a moment; passthrough tunnels are not closed on proxy shutdown; per-host hit counters grow without bound in very long sessions; some CI actions are pinned by tag, not by commit.
+
 ## Reporting
 
 Prefer GitHub Issues with OS, DenyOut version (`denyout version` or `denyout-cli version`), and whether Protect or wrap was on. Do not paste real secrets or full audit URLs.
