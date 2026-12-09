@@ -195,9 +195,26 @@ func (c *SessionCA) Leaf(host string) (tls.Certificate, error) {
 	return leaf, nil
 }
 
+// LoadPersistentCA loads an existing CA from dir and never creates one. Both files must be
+// regular files (symlinks are refused). The root helper uses it: creating files in an
+// owner-chosen directory as root would follow a planted symlink.
+func LoadPersistentCA(dir string) (*SessionCA, error) {
+	for _, name := range []string{"ca.crt", "ca.key"} {
+		fi, err := os.Lstat(dir + "/" + name)
+		if err != nil {
+			return nil, err
+		}
+		if !fi.Mode().IsRegular() {
+			return nil, fmt.Errorf("%s must be a regular file", name)
+		}
+	}
+	return LoadOrCreatePersistentCA(dir) // both files exist: this only loads
+}
+
 // Shred removes CA material from disk (best-effort).
 func (c *SessionCA) Shred() {
 	_ = os.Remove(c.dir + "/ca.crt")
 	_ = os.Remove(c.dir + "/ca.key")
+	_ = os.Remove(c.dir + "/bundle.crt") // trust bundle written by denyout run
 	_ = os.Remove(c.dir)
 }

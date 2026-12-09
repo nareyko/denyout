@@ -5,6 +5,7 @@ package hostguard
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -63,10 +64,29 @@ func helperCall(verb string, proxyPort int, caCert string, uid int, allowQUIC bo
 		aq = "1"
 	}
 	// apply PORT UID CA allow_quic(0|1) — older helpers ignore the 5th field.
-	line := fmt.Sprintf("%s %d %d %s %s", verb, proxyPort, uid, strings.ReplaceAll(caCert, " ", ""), aq)
+	line := fmt.Sprintf("%s %d %d %s %s", verb, proxyPort, uid, caCert, aq)
 	// Older helpers ignore unknown trailing tokens, so this stays backward compatible.
 	if cfg := ConfiguredFailPolicy(); verb == "apply" && protectstate.ValidFailPolicy(string(cfg)) {
 		line += " fail=" + string(cfg)
+	}
+	jsonReq := strings.ContainsAny(caCert, " \t")
+	if jsonReq {
+		// The legacy line is split on spaces, so a path like "/home/Jane Doe/.config/…" needs the JSON form.
+		req := struct {
+			Verb  string   `json:"verb"`
+			Port  int      `json:"port"`
+			CA    string   `json:"ca"`
+			Flags []string `json:"flags,omitempty"`
+			Fail  string   `json:"fail_policy,omitempty"`
+		}{Verb: verb, Port: proxyPort, CA: caCert}
+		if allowQUIC {
+			req.Flags = []string{"allow_quic"}
+		}
+		if cfg := ConfiguredFailPolicy(); verb == "apply" && protectstate.ValidFailPolicy(string(cfg)) {
+			req.Fail = string(cfg)
+		}
+		b, _ := json.Marshal(req)
+		line = string(b)
 	}
 	line += "\n"
 	if _, err := c.Write([]byte(line)); err != nil {
@@ -77,6 +97,20 @@ func helperCall(verb string, proxyPort int, caCert string, uid int, allowQUIC bo
 		return err
 	}
 	resp = strings.TrimSpace(resp)
+	if jsonReq {
+		var jr struct {
+			OK    bool   `json:"ok"`
+			Reply string `json:"reply"`
+			Error string `json:"error"`
+		}
+		if json.Unmarshal([]byte(resp), &jr) != nil {
+			return fmt.Errorf("helper %s: %s", verb, resp)
+		}
+		if !jr.OK {
+			return fmt.Errorf("helper %s: %s", verb, jr.Error)
+		}
+		resp = jr.Reply // already "OK quic1 …"
+	}
 	if strings.HasPrefix(resp, "OK") {
 		// apply must understand the 5th allow_quic field + UDP/443 drop.
 		// Pre-QUIC helpers reply plain "OK" and ignore the flag — force elevate refresh.

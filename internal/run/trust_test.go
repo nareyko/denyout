@@ -1,13 +1,14 @@
 package run
 
 import (
+	"github.com/nareyko/denyout/internal/proxy"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-func TestTrustBundleKeepsSystemAndUserRoots(t *testing.T) {
+func TestTrustBundleUsesSystemRootsWithoutUserBundle(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, body string) string {
 		p := filepath.Join(dir, name)
@@ -23,11 +24,12 @@ func TestTrustBundleKeepsSystemAndUserRoots(t *testing.T) {
 	systemCAFiles = []string{system}
 	defer func() { systemCAFiles = old }()
 
-	got, err := os.ReadFile(trustBundle([]string{"SSL_CERT_FILE=" + corp}, session))
+	_ = corp
+	got, err := os.ReadFile(trustBundle(nil, session))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"SYSTEM-ROOT", "CORP-ROOT", "SESSION-CA"} {
+	for _, want := range []string{"SYSTEM-ROOT", "SESSION-CA"} {
 		if !strings.Contains(string(got), want) {
 			t.Errorf("bundle lacks %s: %q", want, got)
 		}
@@ -46,5 +48,41 @@ func TestChildEnvProxiesNodeAndKeepsUserCAWithoutIntercept(t *testing.T) {
 	}
 	if !strings.Contains(env, "SSL_CERT_FILE=/corp.pem") {
 		t.Errorf("user CA dropped without interception: %s", env)
+	}
+}
+
+func TestTrustBundleUsesOnlyTheUsersBundleWhenSet(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	system := write("system.pem", "SYSTEM-ROOT")
+	corp := write("corp.pem", "CORP-ROOT")
+	session := write("ca.crt", "SESSION-CA")
+	old := systemCAFiles
+	systemCAFiles = []string{system}
+	defer func() { systemCAFiles = old }()
+	got, _ := os.ReadFile(trustBundle([]string{"SSL_CERT_FILE=" + corp}, session))
+	if strings.Contains(string(got), "SYSTEM-ROOT") || !strings.Contains(string(got), "CORP-ROOT") {
+		t.Errorf("a user-pinned bundle must not be widened with system roots: %q", got)
+	}
+}
+
+func TestShredRemovesTheTrustBundle(t *testing.T) {
+	ca, err := proxy.NewSessionCA(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(ca.CertFile())
+	if err := os.WriteFile(filepath.Join(dir, "bundle.crt"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ca.Shred()
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Errorf("CA dir left behind: %v", err)
 	}
 }

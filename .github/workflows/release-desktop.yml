@@ -48,10 +48,16 @@ jobs:
       - name: Resolve release tag
         id: meta
         shell: bash
+        env:
+          INPUT_TAG: ${{ github.event.inputs.upload_tag }}
         run: |
-          if [ -n "${{ github.event.inputs.upload_tag }}" ]; then
-            echo "tag=${{ github.event.inputs.upload_tag }}" >> "$GITHUB_OUTPUT"
-          elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
+          # Assets are uploaded and signed only for a tag run, and the tag is validated: a
+          # manual run from a branch must not publish that branch's build under a release.
+          if [ -n "$INPUT_TAG" ]; then
+            [[ "$INPUT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "invalid upload_tag" >&2; exit 1; }
+            [ "${GITHUB_REF}" = "refs/tags/${INPUT_TAG}" ] || { echo "upload_tag must be run from its own tag (got ${GITHUB_REF})" >&2; exit 1; }
+            echo "tag=${INPUT_TAG}" >> "$GITHUB_OUTPUT"
+          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
             echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
           else
             echo "tag=" >> "$GITHUB_OUTPUT"
@@ -134,6 +140,7 @@ jobs:
       - name: Dispatch desktop-docker for this tag
         if: steps.meta.outputs.tag != '' && matrix.goos == 'linux'
         shell: bash
-        run: gh workflow run desktop-docker.yml --repo "$GITHUB_REPOSITORY" -f tag="${{ steps.meta.outputs.tag }}"
+        run: gh workflow run desktop-docker.yml --repo "$GITHUB_REPOSITORY" -f tag="$RELEASE_TAG"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}

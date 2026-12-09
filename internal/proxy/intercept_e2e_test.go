@@ -480,3 +480,66 @@ func TestHostHeaderMatches(t *testing.T) {
 		}
 	}
 }
+
+// earlyConn sends CONNECT and the TLS ClientHello in one write, without waiting for the 200
+// (some tunnelling clients do), and strips the 200 from the first read.
+type earlyConn struct {
+	net.Conn
+	target  string
+	wrote   bool
+	skipped bool
+	br      *bufio.Reader
+}
+
+func (c *earlyConn) Write(p []byte) (int, error) {
+	if !c.wrote {
+		c.wrote = true
+		hdr := fmt.Sprintf("CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", c.target, c.target)
+		if _, err := c.Conn.Write(append([]byte(hdr), p...)); err != nil {
+			return 0, err
+		}
+		return len(p), nil
+	}
+	return c.Conn.Write(p)
+}
+
+func (c *earlyConn) Read(p []byte) (int, error) {
+	if !c.skipped {
+		c.skipped = true
+		c.br = bufio.NewReader(c.Conn)
+		if _, err := http.ReadResponse(c.br, nil); err != nil {
+			return 0, err
+		}
+	}
+	return c.br.Read(p)
+}
+
+func TestInterceptClientHelloSentBeforeConnectResponse(t *testing.T) {
+	client, base, _, _ := startIntercept(t, interceptPolicy)
+	tr := client.Transport.(*http.Transport)
+	proxyURL, _ := tr.Proxy(&http.Request{URL: &url.URL{Scheme: "https", Host: strings.TrimPrefix(base, "https://")}})
+	target := strings.TrimPrefix(base, "https://")
+	raw, err := net.DialTimeout("tcp", proxyURL.Host, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	_ = raw.SetDeadline(time.Now().Add(8 * time.Second))
+	host, _, _ := net.SplitHostPort(target)
+	conn := tls.Client(&earlyConn{Conn: raw, target: target}, &tls.Config{
+		RootCAs: tr.TLSClientConfig.RootCAs, ServerName: host, MinVersion: tls.VersionTLS12,
+	})
+	if err := conn.Handshake(); err != nil {
+		t.Fatalf("handshake with an early ClientHello failed: %v", err)
+	}
+	_, _ = fmt.Fprintf(conn, "GET / HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n\r\n", target)
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if string(b) != "upstream-ok" {
+		t.Fatalf("body=%q", b)
+	}
+}
