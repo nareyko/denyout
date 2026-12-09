@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.19 - Scanner and port 80 hardening (unreleased)
+
+- **Security: the body scanner no longer skips bodies by `Content-Type`.** A secret sent as `image/png`, `application/zip` and similar types was not scanned. Every request body is scanned now (first `body_scan_max_bytes`, as before).
+- **Security: stacked `Content-Encoding` (`gzip, identity`) is decoded for the scan.** `br` and `zstd` are still scanned as raw bytes only (see known issues).
+- **Fixed (Protect, port 80): the transparent HTTP path had no idle limits, no `Expect: 100-continue` handling, and passed redirects to denied hosts through.** It now uses the same idle limits as HTTPS, answers `100 Continue` itself, and strips a `Location` that points at a denied host.
+- **Fixed: `::` was reachable with `allow_private`.** Unspecified addresses are always refused.
+- **Fixed: the per-host rate-limit table no longer grows without bound** in very long sessions.
+- **CI: `actions/checkout` and `actions/setup-go` pinned by commit in `ci.yml` and `soak.yml`.**
+
 ## 0.4.18 - Review fixes: helper CA symlink, CONNECT early bytes, install signature policy (2026-12-09)
 
 - **Security: the root helper no longer creates files in an owner-chosen directory.** When Protect started the TUN/MITM path it called `LoadOrCreatePersistentCA` as root, so a `ca.crt` symlink planted by any process of the owner made the helper overwrite an arbitrary file with a fresh certificate. It now only loads an existing CA and refuses symlinks (`LoadPersistentCA`). Found in code review; affects releases with the helper (v0.4.12 and later).

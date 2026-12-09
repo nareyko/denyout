@@ -202,6 +202,15 @@ var table = []Entry{
 		AllowHelps: false,
 	},
 	{
+		Code:       "upstream_read_failed",
+		Short:      "The site did not send a valid answer.",
+		Title:      "No valid answer from site",
+		Detail:     "The request was allowed and sent, but the site closed the connection or answered with something DenyOut could not read.",
+		Rule:       "Upstream connection",
+		Fix:        "Try again. If it keeps failing, check that the site is up.",
+		AllowHelps: false,
+	},
+	{
 		Code:       "insecure_allow_all_used",
 		Short:      "The allow-everything setting let this request through.",
 		Title:      "Allow-all was used",

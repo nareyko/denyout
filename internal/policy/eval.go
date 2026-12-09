@@ -439,6 +439,13 @@ func (e *Engine) rateLimited(host string) bool {
 		return ts[i:]
 	}
 	if cfg.Limits.PerHostRPM > 0 {
+		if len(e.hostHits) > 4096 { // many distinct hosts over a long session: drop idle ones
+			for h, ts := range e.hostHits {
+				if len(trim(ts)) == 0 {
+					delete(e.hostHits, h)
+				}
+			}
+		}
 		e.hostHits[host] = append(trim(e.hostHits[host]), now)
 		if len(e.hostHits[host]) > cfg.Limits.PerHostRPM {
 			return true
@@ -528,6 +535,9 @@ func UnsafeIP(ip net.IP, allowPrivate bool) bool {
 		return true
 	}
 	if ip.IsMulticast() || ip.IsInterfaceLocalMulticast() {
+		return true
+	}
+	if ip.IsUnspecified() { // :: and 0.0.0.0 reach this host on many systems, even with allow_private
 		return true
 	}
 	// Cloud metadata endpoints are never reachable, even with allow_private.

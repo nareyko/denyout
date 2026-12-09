@@ -39,7 +39,10 @@ func (s *Server) handleTransparent(conn net.Conn) {
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(15 * time.Second))
 
-	br := bufio.NewReaderSize(conn, 65536)
+	// The reader starts on the raw conn (TLS keeps its own deadline handling). For plain
+	// HTTP it is switched to an idle-limited conn once the first byte shows it is HTTP.
+	sw := &switchReader{c: conn}
+	br := bufio.NewReaderSize(sw, 65536)
 	peek, err := br.Peek(1)
 	if err != nil {
 		return
@@ -73,6 +76,9 @@ func (s *Server) handleTransparent(conn net.Conn) {
 		return
 	}
 
+	ic := newIdleConn(conn, clientBodyIdle)
+	ic.SetDeadline(time.Now().Add(15 * time.Second)) // bound for the request head only
+	sw.c = ic
 	req, err := http.ReadRequest(br)
 	if err != nil {
 		return
@@ -85,9 +91,14 @@ func (s *Server) handleTransparent(conn net.Conn) {
 			return
 		}
 	}
-	_ = conn.SetDeadline(time.Time{})
-	s.handleTransparentHTTP(&prefixConn{r: br, Conn: conn}, req, host, port)
+	_ = ic.SetDeadline(time.Time{}) // from here only the per-read/write idle limit applies
+	s.handleTransparentHTTP(&prefixConn{r: br, Conn: ic}, req, host, port)
 }
+
+// switchReader lets the buffered reader move from the raw conn to a wrapped one.
+type switchReader struct{ c net.Conn }
+
+func (r *switchReader) Read(p []byte) (int, error) { return r.c.Read(p) }
 
 func (s *Server) serveTransparentTLS(conn net.Conn, host string, port int) {
 	start := time.Now()
@@ -135,6 +146,14 @@ func (s *Server) handleTransparentHTTP(conn net.Conn, req *http.Request, host st
 	if s.cfg.Engine != nil && s.cfg.Engine.Cfg != nil {
 		bodyMax = s.cfg.Engine.Cfg.BodyScanMaxBytesOrDefault()
 	}
+	// The body is needed for scanning: answer "Expect: 100-continue" here and do not
+	// forward it (same as the intercepted HTTPS path), or the client waits and stalls.
+	if strings.EqualFold(strings.TrimSpace(req.Header.Get("Expect")), "100-continue") {
+		req.Header.Del("Expect")
+		if _, err := io.WriteString(conn, "HTTP/1.1 100 Continue\r\n\r\n"); err != nil {
+			return
+		}
+	}
 	rv := policy.RequestView{
 		SessionID:  s.cfg.SessionID,
 		DestHost:   host,
@@ -179,7 +198,25 @@ func (s *Server) handleTransparentHTTP(conn net.Conn, req *http.Request, host st
 		writeSimple(conn, http.StatusBadGateway, "upstream write failed\n")
 		return
 	}
-	_, _ = io.Copy(conn, upstream)
+	upBuf := bufio.NewReader(upstream)
+	resp, rerr := http.ReadResponse(upBuf, req)
+	for rerr == nil && resp.StatusCode >= 100 && resp.StatusCode < 200 && resp.StatusCode != http.StatusSwitchingProtocols {
+		resp, rerr = http.ReadResponse(upBuf, req) // interim (100/103): the final response follows
+	}
+	if rerr != nil {
+		s.logDecision(rv, policy.Decision{Verdict: "error", Reasons: []string{"upstream_read_failed"}}, start)
+		writeSimple(conn, http.StatusBadGateway, "upstream read failed\n")
+		return
+	}
+	defer resp.Body.Close()
+	// A redirect to a denied host loses its Location, as on the HTTPS path.
+	u := *req.URL
+	u.Scheme, u.Host = "http", req.Host
+	r2 := *req
+	r2.URL = &u
+	resp.Request = &r2
+	s.stripDeniedRedirect(resp, start)
+	_ = resp.Write(conn)
 	s.logDecision(rv, d, start)
 }
 
