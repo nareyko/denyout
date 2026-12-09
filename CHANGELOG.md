@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Security: the root helper no longer creates files in an owner-chosen directory.** When Protect started the TUN/MITM path it called `LoadOrCreatePersistentCA` as root, so a `ca.crt` symlink planted by any process of the owner made the helper overwrite an arbitrary file with a fresh certificate. It now only loads an existing CA and refuses symlinks (`LoadPersistentCA`). Found in code review; affects releases with the helper (v0.4.12 and later).
+- **Fixed: `CONNECT` lost bytes the client sent before reading the 200.** A ClientHello pipelined behind `CONNECT` stayed in the hijack buffer and was dropped (handshake hang, corrupted passthrough stream).
+- **Fixed: `run` left `bundle.crt` in `/tmp/denyout-ca-*`**, and a user-pinned CA bundle (`SSL_CERT_FILE` etc.) was widened with the system roots. A user bundle is now used as is, plus the session CA.
+- **Fixed: Protect On failed when the home or config path contains a space** (the helper request was split on spaces). Such paths now go to the helper as JSON.
+- **install.sh: stricter signature policy.** With `cosign` installed, a missing signature on a release that ships one (CLI v0.4.13+, GUI v0.4.14+) is an error in `auto` mode, and the certificate identity must be the exact requested tag (no replaying another signed release). Without `cosign` it still prints a note.
+- **CI: `release-desktop` hardening.** `upload_tag` goes through `env`, is validated, and must match the tag the run was started from, so a manual run from a branch cannot publish that branch's build under a release.
+
 ## 0.4.17 - Dependency updates, agent compatibility CI (2026-12-09)
 
 - **Dependencies.** Go: `x/net` 0.63, `quic-go` 0.66, `sqlite` 1.64. Frontend: `vite` 8.4, `@vitejs/plugin-react` 6.3.1, `@types/react`. CI and release actions: `setup-go` 7, `setup-node` 7.2, `cosign-installer` 3.10.1, `action-gh-release` 3. No behaviour change in the binary.

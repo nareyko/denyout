@@ -210,6 +210,11 @@ func (s *Server) handleCONNECT(w http.ResponseWriter, r *http.Request) {
 	}
 	_, _ = bufrw.WriteString("HTTP/1.1 200 Connection Established\r\n\r\n")
 	_ = bufrw.Flush()
+	// A client may send its ClientHello before reading the 200: net/http left those bytes
+	// in the hijack buffer, so read through it.
+	if bufrw.Reader.Buffered() > 0 {
+		clientConn = &prefixConn{r: bufrw.Reader, Conn: clientConn}
+	}
 
 	if s.useTLSPassthrough(host) {
 		rv.Inspection = "passthrough"

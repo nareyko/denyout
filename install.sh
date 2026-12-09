@@ -219,6 +219,22 @@ fetch "${TMP}/${SUMS}" "${ASSET_BASE}/${SUMS}"
 #   DENYOUT_VERIFY_SIG=auto (default)  verify if cosign + signature are available, else warn
 #   DENYOUT_VERIFY_SIG=require         fail unless the signature verifies
 #   DENYOUT_VERIFY_SIG=skip            checksum only (corruption check, NOT authenticity)
+# tag_at_least MAJOR.MINOR.PATCH: is the requested release (rc suffix ignored) at least that
+# version? With cosign installed, a missing signature on a release that ships one is an
+# error, not a note: a mirror or tampered release could otherwise just leave the .sig out.
+tag_at_least() {
+  v=${TAG#v}; v=${v%%-*}
+  awk -v have="$v" -v want="$1" 'BEGIN {
+    n = split(have, h, "."); split(want, w, ".")
+    for (i = 1; i <= 3; i++) {
+      if ((h[i] + 0) > (w[i] + 0)) exit 0
+      if ((h[i] + 0) < (w[i] + 0)) exit 1
+    }
+    exit 0 }'
+}
+# The signing identity is bound to this exact tag (no replay of another signed release).
+TAG_RE=$(printf '%s' "$TAG" | sed 's/[.]/\\./g')
+
 verify_signature() {
   mode="${DENYOUT_VERIFY_SIG:-auto}"
   case "$mode" in auto|require|skip) ;; *) echo "denyout install: DENYOUT_VERIFY_SIG must be auto|require|skip" >&2; exit 1 ;; esac
@@ -229,7 +245,7 @@ verify_signature() {
      && curl_fetch "${TMP}/${SUMS}.pem" "${ASSET_BASE}/${SUMS}.pem" optional; then
     if cosign verify-blob \
         --certificate "${TMP}/${SUMS}.pem" --signature "${TMP}/${SUMS}.sig" \
-        --certificate-identity-regexp "^https://github.com/${REPO}/\.github/workflows/release\.yml@refs/tags/v" \
+        --certificate-identity-regexp "^https://github.com/${REPO}/\.github/workflows/release\.yml@refs/tags/${TAG_RE}\$" \
         --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
         "${TMP}/${SUMS}" >/dev/null 2>&1; then
       echo "denyout install: signature ok (cosign, GitHub Actions identity)"
@@ -240,6 +256,10 @@ verify_signature() {
     fi
   fi
   if [ "$sig_ok" -ne 1 ]; then
+    if [ "$mode" = auto ] && command -v cosign >/dev/null 2>&1 && tag_at_least 0.4.13; then
+      echo "denyout install: ${TAG} should be signed but ${SUMS}.sig/.pem could not be fetched; refusing (set DENYOUT_VERIFY_SIG=skip to override)" >&2
+      exit 1
+    fi
     if [ "$mode" = require ]; then
       echo "denyout install: signature required but cosign/signature unavailable (install cosign: https://docs.sigstore.dev)" >&2
       exit 1
@@ -320,7 +340,7 @@ verify_gui_archive() {
      && curl_fetch "${TMP}/${GUI_ARCHIVE}.pem" "${ASSET_BASE}/${GUI_ARCHIVE}.pem" optional; then
     if cosign verify-blob \
         --certificate "${TMP}/${GUI_ARCHIVE}.pem" --signature "${TMP}/${GUI_ARCHIVE}.sig" \
-        --certificate-identity-regexp "^https://github.com/${REPO}/\.github/workflows/release-desktop\.yml@refs/tags/v" \
+        --certificate-identity-regexp "^https://github.com/${REPO}/\.github/workflows/release-desktop\.yml@refs/tags/${TAG_RE}\$" \
         --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
         "${TMP}/${GUI_ARCHIVE}" >/dev/null 2>&1; then
       echo "denyout install: GUI signature ok (cosign, GitHub Actions identity)"
@@ -329,7 +349,7 @@ verify_gui_archive() {
     echo "denyout install: SIGNATURE VERIFICATION FAILED for ${GUI_ARCHIVE} - GUI not installed" >&2
     return 1
   fi
-  if [ "$mode" = require ]; then
+  if [ "$mode" = require ] || { command -v cosign >/dev/null 2>&1 && tag_at_least 0.4.14; }; then
     echo "denyout install: signature required but cosign/signature unavailable for ${GUI_ARCHIVE} - GUI not installed" >&2
     return 1
   fi

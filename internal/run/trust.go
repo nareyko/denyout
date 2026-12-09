@@ -22,7 +22,7 @@ var systemCAFiles = []string{
 	"/etc/ssl/cert.pem",
 }
 
-// trustBundle writes "system roots + the user's own CA files + session CA" next
+// trustBundle writes "the user's own CA files, else the system roots, + session CA" next
 // to the session CA and returns its path. TLS-passthrough hosts present their
 // real certificate, which a session-CA-only file rejects. Without any readable
 // root bundle (Windows) the session CA file is returned unchanged.
@@ -32,17 +32,21 @@ func trustBundle(env []string, sessionCA string) string {
 		return sessionCA
 	}
 	var files []string
-	for _, f := range systemCAFiles {
-		if st, err := os.Stat(f); err == nil && st.Size() > 0 {
-			files = append(files, f)
-			break
-		}
-	}
 	for _, e := range env {
 		k, v, _ := strings.Cut(e, "=")
 		for _, want := range caEnvKeys {
 			if k == want && v != "" {
 				files = append(files, v) // e.g. a corporate root
+			}
+		}
+	}
+	// Without a bundle of the user's own, fall back to the system roots. With one, trust
+	// exactly that (plus the session CA): do not widen a restricted corporate setup.
+	if len(files) == 0 {
+		for _, f := range systemCAFiles {
+			if st, err := os.Stat(f); err == nil && st.Size() > 0 {
+				files = append(files, f)
+				break
 			}
 		}
 	}

@@ -47,5 +47,22 @@ echo "== http BASE_URL rejected"
 env HOME=/h DENYOUT_VERSION=v0.0.1 DENYOUT_BASE_URL=http://evil.example sh /install.sh 2>&1 | grep -q "must be https" && echo "PASS http base rejected" || { echo "FAIL http base"; exit 1; }
 echo "== path-injection tag rejected"
 env HOME=/h DENYOUT_VERSION="../x" sh /install.sh 2>&1 | grep -q "invalid version" && echo "PASS bad tag rejected" || { echo "FAIL bad tag"; exit 1; }
+echo "== cosign present: a missing signature on a signed release (>= 0.4.13) is refused; identity is bound to the tag"
+mkdir -p /fakebin /rel2 /w2 && cd /w2 && printf "#!/bin/sh\necho denyout-cli 0.4.20\n" > denyout-cli && chmod +x denyout-cli
+tar -czf /rel2/denyout-cli_0.4.20_linux_$a.tar.gz denyout-cli && (cd /rel2 && sha256sum denyout-cli_0.4.20_linux_$a.tar.gz > SHA256SUMS)
+printf "#!/bin/sh\necho \"\$@\" >> /cosign.args\nexit 0\n" > /fakebin/cosign; chmod +x /fakebin/cosign
+run2() { env HOME=/h2 PATH=/fakebin:$PATH DENYOUT_INSTALL_DIR=/h2/bin DENYOUT_INSTALL_MODE=server DENYOUT_VERSION=v0.4.20 DENYOUT_BASE_URL=file:///rel2 DENYOUT_FETCH_RETRIES=1 "$@" sh /install.sh 2>&1; }
+mkdir -p /h2; rm -f /cosign.args
+out=$(run2 DENYOUT_VERIFY_SIG=auto || true)
+echo "$out" | grep -q "should be signed" && [ ! -e /h2/bin/denyout-cli ] && echo "PASS missing signature refused" || { echo "FAIL missing signature accepted: $out"; exit 1; }
+echo fake > /rel2/SHA256SUMS.sig; echo fake > /rel2/SHA256SUMS.pem
+out=$(run2 DENYOUT_VERIFY_SIG=auto)
+echo "$out" | grep -q "signature ok" && [ -e /h2/bin/denyout-cli ] && grep -q "refs/tags/v0\\\\.4\\\\.20" /cosign.args && echo "PASS signed release installs, identity bound to the tag" || { echo "FAIL signed install: $out"; cat /cosign.args; exit 1; }
+echo "== cosign present, old release without signature: still a note"
+# the earlier tamper case left /rel corrupted: rebuild the old-release mirror
+tar -czf /rel/denyout-cli_0.0.1_linux_$a.tar.gz -C /w denyout-cli && (cd /rel && sha256sum denyout-cli_0.0.1_linux_$a.tar.gz > SHA256SUMS)
+rm -f /rel/SHA256SUMS.sig /rel/SHA256SUMS.pem
+out=$(run DENYOUT_VERIFY_SIG=auto PATH=/fakebin:$PATH || true)
+echo "$out" | grep -q "signature not verified" && echo "PASS old release keeps the note" || { echo "FAIL old release: $out"; exit 1; }
 echo install-verify-test: OK
 ' 2>&1

@@ -23,7 +23,7 @@ func mitmConfigFromCA(caPath string) (tun.MITMConfig, error) {
 	if st, err := os.Stat(caPath); err == nil && !st.IsDir() {
 		dir = filepath.Dir(caPath)
 	}
-	ca, err := proxy.LoadOrCreatePersistentCA(dir)
+	ca, err := proxy.LoadPersistentCA(dir)
 	if err != nil {
 		return zero, err
 	}
