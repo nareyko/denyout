@@ -205,3 +205,11 @@ scanners:
 		t.Fatalf("%+v", d)
 	}
 }
+
+func TestUnsafeIPUnspecifiedWithAllowPrivate(t *testing.T) {
+	for _, s := range []string{"::", "0.0.0.0", "::ffff:0.0.0.0"} {
+		if !policy.UnsafeIP(net.ParseIP(s), true) {
+			t.Errorf("%s must stay unsafe with allow_private", s)
+		}
+	}
+}

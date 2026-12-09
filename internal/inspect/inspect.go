@@ -101,16 +101,13 @@ func RedactURL(raw string) string { return secrets.RedactURL(raw) }
 
 // BodyView reads up to max bytes of req.Body for scanning and restores the body so it
 // can still be forwarded unchanged. It returns nil when there is nothing to scan
-// (no body, GET/HEAD/OPTIONS, or a media type where text scanning is pointless).
+// (no body or GET/HEAD/OPTIONS). Every content type is scanned: a label such as image/png does not make a body safe.
 // gzip/deflate payloads are decoded for the returned view only.
 func BodyView(req *http.Request, max int) []byte {
 	if req == nil || req.Body == nil || max <= 0 {
 		return nil
 	}
 	if req.Method == http.MethodGet || req.Method == http.MethodHead || req.Method == http.MethodOptions {
-		return nil
-	}
-	if !scannableContentType(req.Header.Get("Content-Type")) {
 		return nil
 	}
 	prefix, err := io.ReadAll(io.LimitReader(req.Body, int64(max)))
@@ -126,41 +123,35 @@ func BodyView(req *http.Request, max int) []byte {
 
 // decodeForScan returns a plaintext view of a (possibly gzip/deflate) prefix, plus the
 // raw bytes, so compressed exfiltration is still scanned. The wire body is untouched.
+// Content-Encoding may list several codings ("gzip, identity"); they were applied in the
+// order listed, so they are undone in reverse. br and zstd have no decoder here: such a
+// body is scanned as raw bytes only.
 func decodeForScan(enc string, prefix []byte, max int) []byte {
-	var r io.Reader
-	switch strings.ToLower(strings.TrimSpace(enc)) {
-	case "gzip", "x-gzip":
-		zr, err := gzip.NewReader(bytes.NewReader(prefix))
-		if err != nil {
-			return prefix
+	parts := strings.Split(strings.ToLower(enc), ",")
+	cur := prefix
+	decoded := false
+	for i := len(parts) - 1; i >= 0; i-- {
+		var r io.Reader
+		switch strings.TrimSpace(parts[i]) {
+		case "gzip", "x-gzip":
+			zr, err := gzip.NewReader(bytes.NewReader(cur))
+			if err != nil {
+				return append(cur, prefix...)
+			}
+			r = zr
+		case "deflate":
+			r = flate.NewReader(bytes.NewReader(cur))
+		default:
+			continue
 		}
-		r = zr
-	case "deflate":
-		r = flate.NewReader(bytes.NewReader(prefix))
-	default:
+		out, _ := io.ReadAll(io.LimitReader(r, int64(max))) // partial output is fine
+		if len(out) == 0 {
+			break
+		}
+		cur, decoded = out, true
+	}
+	if !decoded {
 		return prefix
 	}
-	out, _ := io.ReadAll(io.LimitReader(r, int64(max))) // partial output is fine
-	if len(out) == 0 {
-		return prefix
-	}
-	return append(out, prefix...)
-}
-
-// scannableContentType is deny-list based: anything that could carry a secret is
-// scanned; only media/font/archive types are skipped.
-func scannableContentType(ct string) bool {
-	ct = strings.ToLower(strings.TrimSpace(ct))
-	if i := strings.IndexByte(ct, ';'); i >= 0 {
-		ct = strings.TrimSpace(ct[:i])
-	}
-	switch {
-	case strings.HasPrefix(ct, "image/"), strings.HasPrefix(ct, "video/"),
-		strings.HasPrefix(ct, "audio/"), strings.HasPrefix(ct, "font/"):
-		return false
-	case ct == "application/zip", ct == "application/gzip", ct == "application/x-tar",
-		ct == "application/pdf", ct == "application/wasm":
-		return false
-	}
-	return true
+	return append(cur, prefix...)
 }
