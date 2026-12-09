@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.18 - Review fixes: helper CA symlink, CONNECT early bytes, install signature policy (2026-12-09)
 
 - **Security: the root helper no longer creates files in an owner-chosen directory.** When Protect started the TUN/MITM path it called `LoadOrCreatePersistentCA` as root, so a `ca.crt` symlink planted by any process of the owner made the helper overwrite an arbitrary file with a fresh certificate. It now only loads an existing CA and refuses symlinks (`LoadPersistentCA`). Found in code review; affects releases with the helper (v0.4.12 and later).
 - **Fixed: `CONNECT` lost bytes the client sent before reading the 200.** A ClientHello pipelined behind `CONNECT` stayed in the hijack buffer and was dropped (handshake hang, corrupted passthrough stream).
