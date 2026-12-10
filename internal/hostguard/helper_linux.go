@@ -5,6 +5,7 @@ package hostguard
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -53,60 +54,110 @@ func helperAvailable() bool {
 	return true
 }
 
-func helperCall(verb string, proxyPort int, caCert string, uid int, allowQUIC bool) error {
-	aq := "0"
-	if allowQUIC {
-		aq = "1"
-	}
-	// apply PORT UID - allow_quic(0|1): the helper takes no file path.
-	line := fmt.Sprintf("%s %d %d - %s", verb, proxyPort, uid, aq)
-	if verb == "apply" {
-		// Read with the caller's own permissions, only to name the CA by fingerprint;
-		// the helper decides whether it is the approved one.
-		data, err := os.ReadFile(caCert)
-		if err != nil {
-			return err
-		}
-		_, sum, err := parseCACert(data)
-		if err != nil {
-			return err
-		}
-		line += " ca_sha256=" + sum
-		// Older helpers ignore unknown trailing tokens, so this stays backward compatible.
-		if cfg := ConfiguredFailPolicy(); protectstate.ValidFailPolicy(string(cfg)) {
-			line += " fail=" + string(cfg)
-		}
-	}
+// helperRoundTrip sends one request line and returns the reply line.
+func helperRoundTrip(line string, timeout time.Duration) (string, error) {
 	c, err := net.Dial("unix", helperSockPath)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrHelperUnavailable, err)
+		return "", fmt.Errorf("%w: %v", ErrHelperUnavailable, err)
 	}
 	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(timeout))
 	if _, err := c.Write([]byte(line + "\n")); err != nil {
-		return err
+		return "", err
 	}
 	resp, err := bufio.NewReader(c).ReadString('\n')
 	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(resp), nil
+}
+
+// helperSlow bounds requests that may start the proxy.
+const helperSlow = 40 * time.Second
+
+func helperCall(verb string, _ int, _ string, uid int, _ bool) error {
+	line := fmt.Sprintf("%s 0 %d -", verb, uid)
+	if verb == "apply" && ConfiguredFailPolicy() == protectstate.FailClosed {
+		line += " fail=closed"
+	}
+	resp, err := helperRoundTrip(line, helperSlow)
+	if err != nil {
 		return err
 	}
-	return checkHelperReply(verb, strings.TrimSpace(resp))
+	return checkHelperReply(verb, resp)
+}
+
+// replyError turns an "ERR ..." reply into an error.
+func replyError(verb, resp string) error {
+	if strings.Contains(resp, ErrAuthorizationRequired.Error()) {
+		return fmt.Errorf("helper %s: %w", verb, ErrAuthorizationRequired)
+	}
+	return fmt.Errorf("helper %s: %s", verb, resp)
 }
 
 // checkHelperReply interprets the reply to apply/remove/teardown/uninstall-helper.
 func checkHelperReply(verb, resp string) error {
 	if !strings.HasPrefix(resp, "OK") {
-		return fmt.Errorf("helper %s: %s", verb, resp)
+		return replyError(verb, resp)
 	}
 	// An outdated helper does not send the tag: report it unavailable so the caller
 	// elevates, which reinstalls it.
-	if verb == "apply" {
-		for _, tag := range []string{CapCAPin, CapProxyCap} {
-			if !slices.Contains(strings.Fields(resp), tag) {
-				return fmt.Errorf("%w: helper is outdated (lacks %s)", ErrHelperUnavailable, tag)
-			}
-		}
+	if verb == "apply" && !slices.Contains(strings.Fields(resp), CapSeparate) {
+		return fmt.Errorf("%w: helper is outdated (lacks %s)", ErrHelperUnavailable, CapSeparate)
 	}
 	return nil
+}
+
+func helperEnable() (int, error) {
+	line := "apply 0 0 -"
+	if ConfiguredFailPolicy() == protectstate.FailClosed {
+		line += " fail=closed"
+	}
+	resp, err := helperRoundTrip(line, helperSlow)
+	if err != nil {
+		return 0, err
+	}
+	if err := checkHelperReply("apply", resp); err != nil {
+		return 0, err
+	}
+	for _, f := range strings.Fields(resp) {
+		if v, ok := strings.CutPrefix(f, "port="); ok {
+			return strconv.Atoi(v)
+		}
+	}
+	return 0, fmt.Errorf("helper apply: no port in reply")
+}
+
+func helperStatusCall(line, verb string) (ManagedStatus, error) {
+	resp, err := helperRoundTrip(line, helperSlow)
+	if err != nil {
+		return ManagedStatus{}, err
+	}
+	if strings.Contains(resp, "unknown verb") {
+		return ManagedStatus{}, fmt.Errorf("%w: helper is outdated (lacks %s)", ErrHelperUnavailable, CapSeparate)
+	}
+	body, ok := strings.CutPrefix(resp, "OK "+CapSeparate+" ")
+	if !ok {
+		return ManagedStatus{}, replyError(verb, resp)
+	}
+	var st ManagedStatus
+	if err := json.Unmarshal([]byte(body), &st); err != nil {
+		return ManagedStatus{}, fmt.Errorf("helper %s: %w", verb, err)
+	}
+	return st, nil
+}
+
+func helperStatus() (ManagedStatus, error) {
+	return helperStatusCall("policy-get 0 0 -", "policy-get")
+}
+
+func helperChangePolicy(changes []string) (ManagedStatus, error) {
+	for _, c := range changes {
+		if strings.ContainsAny(c, " \t\r\n") {
+			return ManagedStatus{}, fmt.Errorf("bad policy change %q", c)
+		}
+	}
+	return helperStatusCall("policy-set 0 0 "+strings.Join(changes, " "), "policy-set")
 }
 
 // helperFailCall sends a fail-policy / fail-status line and parses the reply.
@@ -262,7 +313,8 @@ func helperVPNEgressCall(verb, iface string) (string, error) {
 	return resp, nil
 }
 
-// InstallHelper installs and starts the systemd helper (must run as root).
+// InstallHelper installs and starts the systemd helper (must run as root): the proxy's
+// system account, the root-owned binary, the CA and the unit.
 func InstallHelper(ownerUID int) error {
 	if os.Geteuid() != 0 {
 		return ErrNeedsAdmin
@@ -275,17 +327,29 @@ func InstallHelper(ownerUID int) error {
 	if ownerUID <= 0 {
 		return fmt.Errorf("hostguard helper needs a non-root owner uid (run via the desktop app or pass --uid)")
 	}
-	exe, err := SelfExe()
+	self, err := SelfExe()
+	if err != nil {
+		return err
+	}
+	acc, err := ensureProxyAccount(ownerUID)
 	if err != nil {
 		return err
 	}
 	// Never point a root service at a binary an unprivileged user can replace.
-	exe, err = trustedHelperExe(exe)
+	exe, err := installHelperBinary(self)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(helperStateDir, 0o755); err != nil {
+	if err := prepareManagedDirs(acc, ownerUID); err != nil {
 		return err
+	}
+	if _, err := ensureManagedCA(); err != nil {
+		return err
+	}
+	dropOldCapabilities(self, ownerUID)
+	// Files of the previous design.
+	for _, n := range []string{"trusted_ca.crt", "trusted_ca.key"} {
+		_ = os.Remove(filepath.Join(managedDir, n))
 	}
 	if err := os.WriteFile(helperOwnerFile, []byte(strconv.Itoa(ownerUID)+"\n"), 0o644); err != nil {
 		return err
@@ -293,7 +357,7 @@ func InstallHelper(ownerUID int) error {
 	_ = installPolkitAction()
 
 	unit := fmt.Sprintf(`[Unit]
-Description=DenyOut hostguard helper (passwordless restore)
+Description=DenyOut hostguard helper (computer protection)
 After=network.target
 
 [Service]
@@ -301,6 +365,7 @@ Type=simple
 ExecStart=%s hostctl helper-serve
 Restart=on-failure
 RestartSec=2
+LimitNOFILE=65536
 
 [Install]
 WantedBy=multi-user.target
@@ -312,14 +377,49 @@ WantedBy=multi-user.target
 	privexec.Best("systemctl", "enable", helperUnitName)
 	if err := privexec.Run("systemctl", "restart", helperUnitName); err != nil {
 		// Fallback: run serve in background if systemd unavailable (dev containers).
+		stopUnmanagedHelper()
 		cmd := exec.Command(exe, "hostctl", "helper-serve")
 		cmd.Stdout = nil
 		cmd.Stderr = nil
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		_ = cmd.Start()
-		return nil
 	}
-	return nil
+	return waitForHelper(handOverTimeout)
+}
+
+// handOverTimeout bounds the wait for a freshly (re)started helper.
+const handOverTimeout = 30 * time.Second
+
+// waitForHelper waits until a current helper answers.
+func waitForHelper(timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		_, err := helperStatus()
+		if err == nil {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the helper did not start: %w (see journalctl -u %s)", err, helperUnitName)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// stopUnmanagedHelper ends a helper that was started without systemd, found through the
+// socket it serves.
+func stopUnmanagedHelper() {
+	c, err := net.Dial("unix", helperSockPath)
+	if err != nil {
+		return
+	}
+	cred := peerCred(c)
+	_ = c.Close()
+	if cred.OK && cred.UID == 0 && cred.PID > 1 && cred.PID != os.Getpid() {
+		_ = syscall.Kill(cred.PID, syscall.SIGTERM)
+		for i := 0; i < 50 && syscall.Kill(cred.PID, 0) == nil; i++ {
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
 }
 
 // polkitActionPath is a variable so tests can redirect it.
@@ -333,13 +433,14 @@ const polkitPolicy = `<?xml version="1.0" encoding="UTF-8"?>
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <policyconfig>
   <action id="com.denyout.hostctl">
-    <description>DenyOut hostguard (transparent redirect + CA)</description>
-    <message>Authentication is required to turn DenyOut computer protection on or off</message>
+    <description>DenyOut computer protection</description>
+    <message>Authentication is required to change DenyOut computer protection: $(command_line)</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>
-      <allow_active>auth_admin_keep</allow_active>
+      <allow_active>auth_admin</allow_active>
     </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/denyout/denyout-cli</annotate>
   </action>
 </policyconfig>
 `
@@ -359,18 +460,41 @@ func installPolkitAction() error {
 	return os.Chmod(polkitActionPath, 0o644)
 }
 
-// UninstallHelper stops and removes the helper unit (must be root).
+// servingHelper is set in the helper-serve process.
+var servingHelper bool
+
+// UninstallHelper removes the helper and everything it created: unit, CA, policy, logs
+// and the proxy's system account (must be root).
 func UninstallHelper() error {
 	if os.Geteuid() != 0 {
 		return ErrNeedsAdmin
 	}
-	// First: stopping the unit may end this process when the helper uninstalls itself.
-	forgetApprovedCA()
-	privexec.Best("systemctl", "disable", "--now", helperUnitName)
-	_ = os.Remove(helperUnitPath)
-	_ = os.Remove(helperSockPath)
-	_ = os.Remove(helperOwnerFile)
+	privexec.Best("systemctl", "disable", helperUnitName)
+	if servingHelper {
+		managedProxy.Stop()
+	} else {
+		// Stopping the service also stops the proxy and removes the rules.
+		privexec.Best("systemctl", "stop", helperUnitName)
+		stopUnmanagedHelper()
+	}
+	_ = removeRedirect(Spec{})
+	_ = trustStore.Remove()
+	for _, p := range []string{helperUnitPath, helperSockPath, helperStateFile, polkitActionPath} {
+		_ = os.Remove(p)
+	}
+	for _, d := range []string{managedDir, managedLogDir, helperTrustedDir} {
+		_ = os.RemoveAll(d)
+	}
+	if _, err := lookupProxyAccount(); err == nil {
+		if err := privexec.Run("userdel", ProxyUser); err != nil {
+			fmt.Fprintf(os.Stderr, "denyout: remove system user %s: %v\n", ProxyUser, err)
+		}
+	}
 	privexec.Best("systemctl", "daemon-reload")
+	if servingHelper {
+		// Last: this ends the process when the helper uninstalls itself.
+		privexec.Best("systemctl", "stop", "--no-block", helperUnitName)
+	}
 	return nil
 }
 
@@ -390,11 +514,14 @@ func ServeHelper() error {
 		return err
 	}
 	defer ln.Close()
+	servingHelper = true
 	setAuditLog(NewAuditLog(helperAuditFile, auditDefaultBytes))
 	// Stale TUN/VPN state from a previous crashed helper must not linger.
 	_ = tun.GlobalRuntime().StopReal()
 	_ = tun.RemoveVPNEgress()
+	helperOpMu.Lock()
 	reconcileHelperOnStart(owner)
+	helperOpMu.Unlock()
 	// On SIGTERM/SIGINT (systemctl stop) remove our rules so a stopped helper
 	// never leaves a REDIRECT to a dead proxy (orphan blackhole).
 	sigc := make(chan os.Signal, 1)
@@ -405,6 +532,7 @@ func ServeHelper() error {
 		_ = tun.GlobalRuntime().StopReal()
 		_ = tun.RemoveVPNEgress()
 		_ = removeRedirect(Spec{})
+		managedProxy.Stop() // the state file stays: the next start restores Protect
 		_ = os.Remove(helperSockPath)
 		helperOpMu.Unlock()
 		_ = ln.Close()
@@ -412,6 +540,20 @@ func ServeHelper() error {
 	wctx, wcancel := context.WithCancel(context.Background())
 	defer wcancel()
 	go runWatchdog(wctx)
+	go func() {
+		t := time.NewTicker(15 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-wctx.Done():
+				return
+			case now := <-t.C:
+				helperOpMu.Lock()
+				expirePolicy(owner, now)
+				helperOpMu.Unlock()
+			}
+		}
+	}()
 	// Owner-only socket (plus root); SO_PEERCRED is checked again per connection.
 	if owner > 0 {
 		_ = os.Chown(helperSockPath, owner, 0)
@@ -427,54 +569,66 @@ func ServeHelper() error {
 			}
 			return err
 		}
-		go handleHelperConn(c, owner)
+		go func() {
+			if handleHelperConn(c, owner) {
+				_ = UninstallHelper()
+				_ = ln.Close()
+			}
+		}()
 	}
 }
 
-func handleHelperConn(c net.Conn, ownerUID int) {
+// maxRequestBytes bounds a request line (policy-set may carry a whole allow list).
+const maxRequestBytes = 64 << 10
+
+// handleHelperConn serves one request and reports whether the helper must now uninstall.
+func handleHelperConn(c net.Conn, ownerUID int) (uninstall bool) {
 	defer c.Close()
 	cred := peerCred(c)
 	peer := describePeer(cred, ownerUID, "/proc")
 	if !helperPeerAuthorized(ownerUID, peerUIDOf(cred)) {
 		_, _ = c.Write([]byte("ERR unauthorized\n"))
 		recordHelperAudit(time.Now(), Request{}, peer, AuditDenied, "unauthorized", false)
-		return
+		return false
 	}
-	_ = c.SetDeadline(time.Now().Add(30 * time.Second))
-	line, err := bufio.NewReader(io.LimitReader(c, 4096)).ReadString('\n')
+	_ = c.SetDeadline(time.Now().Add(helperSlow))
+	line, err := bufio.NewReader(io.LimitReader(c, maxRequestBytes)).ReadString('\n')
 	if err != nil {
-		return
+		return false
 	}
 	req, perr := ParseRequest(line, ownerUID)
 	if perr != nil {
 		_, _ = c.Write([]byte(encodeReply(Request{JSON: strings.HasPrefix(strings.TrimSpace(line), "{")}, "", perr)))
 		recordHelperAudit(time.Now(), Request{}, peer, AuditDenied, "bad_request", false)
-		return
+		return false
 	}
+	req.Root = peerUIDOf(cred) == 0
 	helperOpMu.Lock()
+	if req.Verb == "policy-set" {
+		old := fx.loadPolicy()
+		next, err := old.With(req.Changes)
+		req.Weakening = err == nil && Weakens(old, next, time.Now())
+	}
 	lowers := helperRequestLowers(req)
 	reply, xerr := executeHelperRequest(req)
 	helperOpMu.Unlock()
 	_, _ = c.Write([]byte(encodeReply(req, reply, xerr)))
 	result, reason := AuditOK, ""
-	if xerr != nil {
+	switch {
+	case errors.Is(xerr, ErrAuthorizationRequired):
+		result, reason = AuditDenied, "needs_admin"
+	case xerr != nil:
 		result, reason = AuditError, "handler_failed"
 	}
 	recordHelperAudit(time.Now(), req, peer, result, reason, lowers)
-	// After uninstall teardown, drop the systemd helper so uninstall does not
-	// leave helper-serve running with a deleted binary path.
-	if req.Verb == "teardown" && xerr == nil {
-		_ = UninstallHelper()
-	}
+	// Teardown is part of uninstall: leave no service, account or files behind.
+	return xerr == nil && (req.Verb == "teardown" || req.Verb == "uninstall-helper")
 }
 
 // helperRequestLowers evaluates requestLowers against the state before the request runs.
 func helperRequestLowers(req Request) bool {
-	lastApplyMu.Lock()
-	prev, ok := lastApplySpec, lastApplyOK
-	lastApplyMu.Unlock()
 	eff, _ := EffectiveFailPolicy()
-	return requestLowers(req, prev, ok, eff)
+	return requestLowers(req, eff)
 }
 
 func failStatusReply() string {

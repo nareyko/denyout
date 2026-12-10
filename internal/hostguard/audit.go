@@ -77,11 +77,12 @@ type AuditEvent struct {
 	Reason   string   `json:"reason,omitempty"` // unauthorized | bad_request | handler_failed
 	Lowers   bool     `json:"lowers,omitempty"` // the request lowers protection (see requestLowers)
 	Peer     PeerInfo `json:"peer"`
+	// Authorized: the request was made with administrator rights (peer uid 0).
+	Authorized bool `json:"authorized,omitempty"`
 
-	// Effective validated values for fail-policy / apply / vpn-egress-apply.
+	// Effective validated values for fail-policy / apply / vpn-egress-apply. Policy
+	// changes are recorded by verb only.
 	FailPolicy string `json:"fail_policy,omitempty"`
-	Port       int    `json:"port,omitempty"`
-	AllowQUIC  bool   `json:"allow_quic,omitempty"`
 	Iface      string `json:"iface,omitempty"`
 }
 
@@ -97,22 +98,17 @@ type AuditTail struct {
 // requestLowers reports whether a validated request weakens protection:
 //   - remove, teardown, uninstall-helper, tun-stop
 //   - fail-policy open while the effective policy is not already open
-//   - apply that moves the redirect to another proxy port or newly allows QUIC while
-//     Protect is on (prev/prevOK = the last applied spec)
+//   - policy-set that lets more through
 //
-// Anything else (including a first apply, tun-start, fail-policy closed) does not.
-func requestLowers(req Request, prev Spec, prevOK bool, effective protectstate.FailPolicy) bool {
+// apply never does: it cannot choose the port or loosen the policy.
+func requestLowers(req Request, effective protectstate.FailPolicy) bool {
 	switch req.Verb {
 	case "remove", "teardown", "uninstall-helper", "tun-stop":
 		return true
+	case "policy-set":
+		return req.Weakening
 	case "fail-policy":
 		return req.FailPolicy == protectstate.FailOpen && effective != protectstate.FailOpen
-	case "apply":
-		if !prevOK {
-			return false
-		}
-		return req.Port != prev.ProxyPort || (req.AllowQUIC && !prev.AllowQUIC) ||
-			(req.FailPolicy == protectstate.FailOpen && effective == protectstate.FailClosed)
 	}
 	return false
 }
@@ -121,18 +117,19 @@ func requestLowers(req Request, prev Spec, prevOK bool, effective protectstate.F
 // the CA path and everything else the client sent stay out.
 func buildAuditEvent(now time.Time, req Request, peer PeerInfo, result, reason string, lowers bool) AuditEvent {
 	ev := AuditEvent{
-		Time:     now.UTC().Format(time.RFC3339Nano),
-		TS:       now.UnixNano(),
-		Verb:     req.Verb,
-		Mutating: req.Mutating(),
-		Result:   result,
-		Reason:   reason,
-		Lowers:   lowers,
-		Peer:     peer,
+		Time:       now.UTC().Format(time.RFC3339Nano),
+		TS:         now.UnixNano(),
+		Verb:       req.Verb,
+		Mutating:   req.Mutating(),
+		Result:     result,
+		Reason:     reason,
+		Lowers:     lowers,
+		Peer:       peer,
+		Authorized: req.Root,
 	}
 	switch req.Verb {
 	case "apply":
-		ev.Port, ev.AllowQUIC, ev.FailPolicy = req.Port, req.AllowQUIC, string(req.FailPolicy)
+		ev.FailPolicy = string(req.FailPolicy)
 	case "fail-policy":
 		ev.FailPolicy = string(req.FailPolicy)
 	case "vpn-egress-apply":
@@ -216,7 +213,7 @@ func parseStatPPID(stat string) int {
 // pid nor the exe to the kernel, but it can run the trusted binary itself (reason
 // "not_from_desktop" then catches it only while a desktop is running).
 func SuspiciousReason(ev AuditEvent, desktopPID int) string {
-	if !ev.Lowers || ev.Result == AuditDenied {
+	if !ev.Lowers || ev.Result == AuditDenied || ev.Authorized {
 		return ""
 	}
 	if desktopPID <= 0 {
@@ -253,12 +250,6 @@ func FormatAuditEvent(ev AuditEvent, desktopPID int) string {
 	}
 	if ev.FailPolicy != "" {
 		fmt.Fprintf(&b, " fail_policy=%s", ev.FailPolicy)
-	}
-	if ev.Port != 0 {
-		fmt.Fprintf(&b, " port=%d", ev.Port)
-	}
-	if ev.AllowQUIC {
-		b.WriteString(" allow_quic=1")
 	}
 	if ev.Iface != "" {
 		fmt.Fprintf(&b, " iface=%s", ev.Iface)

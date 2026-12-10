@@ -8,7 +8,7 @@ import (
 )
 
 func TestFormatParseCapsReply(t *testing.T) {
-	line := hostguard.FormatCapsReply("0.4.12-dev", hostguard.CapQUIC, hostguard.CapTUN, hostguard.CapVPN, hostguard.CapCAPin, hostguard.CapProxyCap)
+	line := hostguard.FormatCapsReply("0.4.12-dev", hostguard.CapQUIC, hostguard.CapTUN, hostguard.CapVPN, hostguard.CapCAPin, hostguard.CapProxyCap, hostguard.CapSeparate)
 	if !strings.Contains(line, "caps1") || !strings.Contains(line, "quic1") || !strings.Contains(line, "tun1") {
 		t.Fatal(line)
 	}
@@ -28,7 +28,7 @@ func TestCapsSatisfiedLegacyPlainOK(t *testing.T) {
 	if hostguard.CapsSatisfied(hostguard.FormatCapsReply("", hostguard.CapQUIC, hostguard.CapTUN), hostguard.RequiredProtectCaps) {
 		t.Fatal("a helper without capin1 must be refreshed")
 	}
-	if !hostguard.CapsSatisfied(hostguard.FormatCapsReply("", hostguard.CapQUIC, hostguard.CapTUN, hostguard.CapCAPin, hostguard.CapProxyCap), hostguard.RequiredProtectCaps) {
+	if !hostguard.CapsSatisfied(hostguard.FormatCapsReply("", hostguard.CapQUIC, hostguard.CapTUN, hostguard.CapCAPin, hostguard.CapProxyCap, hostguard.CapSeparate), hostguard.RequiredProtectCaps) {
 		t.Fatal("expected satisfied")
 	}
 }

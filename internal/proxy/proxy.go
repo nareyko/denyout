@@ -36,15 +36,19 @@ type DenyHook func(host string, reasons []string, redactedURL string)
 
 // Config for the local proxy.
 type Config struct {
-	Engine             *policy.Engine
-	Audit              *audit.Sink
-	SessionID          string
-	PolicyHash         string
-	Version            string
-	TLSMode            TLSMode
-	CA                 *SessionCA
-	ListenHost         string // default 127.0.0.1
-	ListenPort         int    // 0 = ephemeral
+	Engine     *policy.Engine
+	Audit      *audit.Sink
+	SessionID  string
+	PolicyHash string
+	Version    string
+	TLSMode    TLSMode
+	CA         *SessionCA
+	ListenHost string // default 127.0.0.1
+	ListenPort int    // 0 = ephemeral
+	// Listener and Listener6, when set, are already listening and are used instead of
+	// ListenHost/ListenPort (Listener6 may be nil).
+	Listener           net.Listener
+	Listener6          net.Listener
 	OnDeny             DenyHook
 	Transparent        bool   // accept redirected raw TCP (SNI/Host), not only HTTP-proxy protocol
 	PolicyProfile      string // agent | browse (audit attribution)
@@ -70,10 +74,13 @@ func Start(ctx context.Context, cfg Config) (*Server, error) {
 	if cfg.TLSMode == "" {
 		cfg.TLSMode = TLSIntercept
 	}
-	addr := fmt.Sprintf("%s:%d", cfg.ListenHost, cfg.ListenPort)
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		return nil, err
+	ln := cfg.Listener
+	if ln == nil {
+		var err error
+		ln, err = net.Listen("tcp", fmt.Sprintf("%s:%d", cfg.ListenHost, cfg.ListenPort))
+		if err != nil {
+			return nil, err
+		}
 	}
 	s := &Server{cfg: cfg, ln: ln}
 	s.httpSrv = &http.Server{
@@ -85,7 +92,10 @@ func Start(ctx context.Context, cfg Config) (*Server, error) {
 		go s.serveTransparentOn(ln)
 		// nft redirects IPv6 80/443 to ::1:<port>; without this listener IPv6 web traffic
 		// is refused (or, worse, users disable the v6 rules). Best-effort: v6 may be off.
-		if cfg.ListenHost == "127.0.0.1" {
+		if cfg.Listener6 != nil {
+			s.ln6 = cfg.Listener6
+			go s.serveTransparentOn(cfg.Listener6)
+		} else if cfg.Listener == nil && cfg.ListenHost == "127.0.0.1" {
 			if ln6, err6 := net.Listen("tcp", fmt.Sprintf("[::1]:%d", ln.Addr().(*net.TCPAddr).Port)); err6 == nil {
 				s.ln6 = ln6
 				go s.serveTransparentOn(ln6)

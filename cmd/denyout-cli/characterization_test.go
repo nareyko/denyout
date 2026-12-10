@@ -228,7 +228,7 @@ func vpnPlanErr(t *testing.T) string {
 
 func TestCharHostctlSafe(t *testing.T) {
 	code, out, _ := capture(t, func() int { return runMain([]string{"hostctl"}) })
-	if code != 0 || !strings.HasPrefix(out, "Usage: denyout-cli hostctl apply|remove|teardown|render|proxyd|") ||
+	if code != 0 || !strings.HasPrefix(out, "Usage: denyout-cli hostctl apply|remove|teardown|policy|render|proxyd|") ||
 		!strings.HasSuffix(out, "  --no-elevate already running elevated (internal)\n") {
 		t.Fatalf("help: %d %q", code, out)
 	}

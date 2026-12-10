@@ -12,17 +12,17 @@ import (
 	"github.com/nareyko/denyout/internal/tun"
 )
 
-// mitmConfigFromApprovedCA builds tun.MITMConfig from the root-owned copy of the approved
-// CA. It only reads; nothing is ever created here.
-func mitmConfigFromApprovedCA() (tun.MITMConfig, error) {
+// mitmConfigFromManagedCA builds tun.MITMConfig from the helper's CA. It only reads;
+// nothing is ever created here.
+func mitmConfigFromManagedCA() (tun.MITMConfig, error) {
 	var zero tun.MITMConfig
-	certPEM, err := os.ReadFile(approvedCACert())
+	certPEM, err := os.ReadFile(managedCACert())
 	if err != nil {
-		return zero, fmt.Errorf("approved CA: %w", err)
+		return zero, fmt.Errorf("CA: %w", err)
 	}
-	keyPEM, err := os.ReadFile(approvedCAKey())
+	keyPEM, err := os.ReadFile(managedCAKey())
 	if err != nil {
-		return zero, fmt.Errorf("approved CA key: %w", err)
+		return zero, fmt.Errorf("CA key: %w", err)
 	}
 	ca, err := proxy.CAFromPEM(certPEM, keyPEM)
 	if err != nil {

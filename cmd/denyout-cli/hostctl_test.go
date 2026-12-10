@@ -70,8 +70,21 @@ func fakeHostOps(t *testing.T) (calls *[]string, fail map[string]bool) {
 		elevateApply: func(port int, ca string, uid int, q bool) error {
 			return do("elevapply", port, ca, uid, q)
 		},
-		apply:           func(s hostguard.Spec) error { return do("apply", s.ProxyPort, s.UID, s.CACert, s.AllowQUIC) },
-		handOver:        func(s hostguard.Spec) error { return do("handover", s.ProxyPort) },
+		managed: func() bool { return false },
+		enable: func(uid int, changes []string) (int, error) {
+			return 18443, do("enable", uid, changes)
+		},
+		policyStatus: func() (hostguard.ManagedStatus, error) {
+			return hostguard.ManagedStatus{Policy: hostguard.DefaultPolicy(), Enabled: true}, do("pstatus")
+		},
+		policyChange: func(c []string) error { return do("pchange", c) },
+		policySend:   func(c []string) error { return do("psend", c) },
+		apply: func(s hostguard.Spec, changes []string) error {
+			if len(changes) > 0 {
+				return do("apply", s.ProxyPort, s.UID, s.CACert, s.AllowQUIC, changes)
+			}
+			return do("apply", s.ProxyPort, s.UID, s.CACert, s.AllowQUIC)
+		},
 		elevateRemove:   func(port, uid int) error { return do("elevremove", port, uid) },
 		remove:          func(s hostguard.Spec) error { return do("remove", s.ProxyPort) },
 		elevateTeardown: func(port, uid int) error { return do("elevteardown", port, uid) },
@@ -172,9 +185,8 @@ func TestHostctlSpecActions(t *testing.T) {
 	if got := run("apply", "--port", "7", "--ca", "/c", "--uid", "3", "--allow-quic"); got != "elevapply[7 /c 3 true]" {
 		t.Fatal(got)
 	}
-	// local apply refreshes the helper afterwards and hands the rules over to it;
-	// fail-policy is persisted first
-	if got := run("apply", "--no-elevate", "--port", "7", "--uid", "3", "--fail-policy", "closed"); got != "fplocalclosed,apply[7 3  false],install[3],handover[7]" {
+	// without a helper (macOS, Windows) apply runs directly; fail-policy is stored first
+	if got := run("apply", "--no-elevate", "--port", "7", "--uid", "3", "--fail-policy", "closed"); got != "fplocalclosed,apply[7 3  false]" {
 		t.Fatal(got)
 	}
 	if got := run("remove", "--port", "7", "--uid", "3"); got != "elevremove[7 3]" {
@@ -265,5 +277,55 @@ func TestHostctlAuditTail(t *testing.T) {
 	fail["audit"] = true
 	if code, _, errS := runHostctl(t, "audit-tail"); code == 0 || !strings.Contains(errS, "audit-tail") {
 		t.Fatalf("failure not reported: %d %q", code, errS)
+	}
+}
+
+// On Linux the helper runs the proxy: apply sends policy changes, and a port or CA path
+// from an older command line is ignored with a note.
+func TestHostctlApplyManaged(t *testing.T) {
+	calls, _ := fakeHostOps(t)
+	hostOps.managed = func() bool { return true }
+	code, out, errS := runHostctl(t, "apply", "--port", "7", "--ca", "/c", "--uid", "3", "--allow-quic")
+	if code != 0 || out != "Protection is on.\n" || !strings.Contains(errS, "ignored") {
+		t.Fatalf("%d %q %q", code, out, errS)
+	}
+	if got := strings.Join(*calls, ","); got != "enable[3 [quic=allow]]" {
+		t.Fatal(got)
+	}
+	*calls = nil
+	code, _, errS = runHostctl(t, "apply", "--no-elevate", "--uid", "3", "--fail-policy", "closed", "--set", "allow=a.example", "--set=profile=agent")
+	if code != 0 || errS != "" {
+		t.Fatalf("%d %q", code, errS)
+	}
+	if got := strings.Join(*calls, ","); got != "apply[0 3  false [fail=closed allow=a.example profile=agent]]" {
+		t.Fatal(got)
+	}
+	if code, _, _ := runHostctl(t, "apply", "--fail-policy", "sometimes"); code != 2 {
+		t.Fatal("bad fail policy accepted")
+	}
+}
+
+func TestHostctlPolicy(t *testing.T) {
+	calls, fail := fakeHostOps(t)
+	code, out, _ := runHostctl(t, "policy")
+	if code != 0 || !strings.Contains(out, `"profile": "browse"`) {
+		t.Fatalf("%d %q", code, out)
+	}
+	*calls = nil
+	if code, _, _ := runHostctl(t, "policy", "allow=a.example", "quic=block"); code != 0 {
+		t.Fatal(code)
+	}
+	if code, _, _ := runHostctl(t, "policy", "--no-elevate", "fail=open"); code != 0 {
+		t.Fatal(code)
+	}
+	if got := strings.Join(*calls, ","); got != "pchange[[allow=a.example quic=block]],psend[[fail=open]]" {
+		t.Fatal(got)
+	}
+	fail["pchange"] = true
+	if code, _, errS := runHostctl(t, "policy", "fail=open"); code != 2 || !strings.Contains(errS, "pchange failed") {
+		t.Fatalf("%d %q", code, errS)
+	}
+	if code, _, _ := runHostctl(t, "policy", "--force"); code != 2 {
+		t.Fatal("unknown flag accepted")
 	}
 }

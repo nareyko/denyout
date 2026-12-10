@@ -4,8 +4,6 @@ package hostguard
 
 import (
 	"context"
-	"fmt"
-	"net"
 	"os"
 	"time"
 
@@ -16,7 +14,7 @@ const helperStateFile = "/run/denyout-hostguard.state"
 
 // watchdogEffects are the side effects of one watchdog tick; tests replace them.
 type watchdogEffects struct {
-	probe          func(port int) bool // proxy answers on 127.0.0.1:port
+	probe          func(port int) bool // the proxy for port is running
 	failClosed     func() bool         // effective fail policy is closed
 	applyRedirect  func(Spec) error
 	removeRedirect func(Spec) error
@@ -25,14 +23,9 @@ type watchdogEffects struct {
 }
 
 var wdFx = watchdogEffects{
-	probe: func(port int) bool {
-		c, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 500*time.Millisecond)
-		if err != nil {
-			return false
-		}
-		_ = c.Close()
-		return true
-	},
+	// The helper holds the listening socket, so a connection would succeed even with no
+	// proxy: ask the supervisor whether its process is running.
+	probe:          func(int) bool { return managedProxy.Healthy() },
 	failClosed:     func() bool { return FailPolicy() == protectstate.FailClosed },
 	applyRedirect:  applyRedirect,
 	removeRedirect: removeRedirect,

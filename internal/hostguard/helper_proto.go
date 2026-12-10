@@ -16,30 +16,34 @@ import (
 // Request (so validation exists exactly once):
 //
 //	legacy: "<verb> <port> <uid> [<arg>] [flags...]"          (older app builds)
-//	JSON:   {"verb":"apply","port":18443,"ca_sha256":"<hex>","flags":["allow_quic"]}
+//	JSON:   {"verb":"policy-set","changes":["fail=closed"]}
 //
-// The helper never opens a file named by a request. apply uses the administrator-approved
-// CA; the optional fingerprint (JSON "ca_sha256", legacy "ca_sha256=<hex>") says which CA
-// the client expects. The CA path argument sent by older clients is ignored.
+// The helper never opens a file named by a request, and a request cannot choose the proxy
+// port or the CA: arguments that older clients send for them are ignored. What a request
+// may do depends on who sends it (see requiresAdmin).
 //
 // JSON requests get a JSON reply {"ok":bool,"reply":"…","error":"…"}; legacy requests
 // keep the legacy "OK …"/"ERR …" replies.
 
 // Request is a parsed, validated helper request.
 type Request struct {
-	Verb      string
-	Port      int
-	UID       int    // always the configured owner, never client supplied
-	CASum     string // expected CA fingerprint (hex SHA-256), "" if not supplied
-	Iface     string
-	AllowQUIC bool
-	Real      bool
-	Mitm      bool
+	Verb  string
+	Port  int
+	UID   int // always the configured owner, never client supplied
+	Iface string
+	Real  bool
+	Mitm  bool
 	// FailPolicy is the requested proxy-loss policy: "" (not supplied) or open|closed.
 	FailPolicy protectstate.FailPolicy
 	// Count is how many audit events audit-tail returns (1..200; default 50).
 	Count int
-	JSON  bool // reply encoding
+	// Changes are the policy-set tokens.
+	Changes []string
+	JSON    bool // reply encoding
+	// Root and Weakening are set by the server, never parsed from the request: the
+	// peer has uid 0, and a policy-set that needs it.
+	Root      bool
+	Weakening bool
 }
 
 type verbDef struct {
@@ -51,17 +55,9 @@ type verbDef struct {
 type rawArgs struct {
 	port  int
 	arg   string // interface name or policy, depending on verb
-	sum   string // CA fingerprint; "" = absent
 	flags map[string]bool
-	fail  string // fail_policy (JSON) / fail=<p> token (legacy); "" = absent
-}
-
-// validCASum reports whether s is a lowercase hex SHA-256.
-func validCASum(s string) bool {
-	if len(s) != 64 {
-		return false
-	}
-	return strings.Trim(s, "0123456789abcdef") == ""
+	fail  string   // fail_policy (JSON) / fail=<p> token (legacy); "" = absent
+	rest  []string // arguments as sent (case kept)
 }
 
 // parseFailPolicy accepts exactly "open" or "closed" (no aliases); "" means absent.
@@ -96,15 +92,9 @@ func noArgs(*Request, rawArgs, int) error { return nil }
 var verbs = map[string]verbDef{
 	"caps":    {parse: noArgs},
 	"version": {parse: noArgs},
-	"apply": {mutating: true, parse: func(r *Request, a rawArgs, owner int) error {
-		if err := needPort(r, a, owner); err != nil {
-			return err
-		}
-		if a.sum != "" && !validCASum(a.sum) {
-			return fmt.Errorf("bad ca fingerprint")
-		}
-		r.CASum = a.sum
-		r.AllowQUIC = a.has("1", "true", "allow_quic")
+	// apply turns Protect on. The helper chooses the port, the CA and the policy; the
+	// only request argument it honours is fail=closed (stricter than the default).
+	"apply": {mutating: true, parse: func(r *Request, a rawArgs, _ int) error {
 		p, err := parseFailPolicy(a.fail)
 		if err != nil {
 			return err
@@ -130,6 +120,18 @@ var verbs = map[string]verbDef{
 		return nil
 	}},
 	"fail-status": {parse: noArgs},
+	// policy-get reports the policy; policy-set changes it ("policy-set 0 0 allow=a.com").
+	"policy-get": {parse: noArgs},
+	"policy-set": {mutating: true, parse: func(r *Request, a rawArgs, _ int) error {
+		if len(a.rest) == 0 {
+			return fmt.Errorf("policy change required")
+		}
+		if _, err := DefaultPolicy().With(a.rest); err != nil {
+			return err
+		}
+		r.Changes = a.rest
+		return nil
+	}},
 	// audit-tail returns the helper's recent audit events (read-only). The count rides in
 	// the port field in both encodings: "audit-tail 50 0 -" / {"verb":"audit-tail","port":50}.
 	"audit-tail": {parse: func(r *Request, a rawArgs, _ int) error {
@@ -179,13 +181,14 @@ func ParseRequest(line string, ownerUID int) (Request, error) {
 	raw.flags = map[string]bool{}
 	if strings.HasPrefix(line, "{") {
 		var j struct {
-			Verb  string   `json:"verb"`
-			Port  int      `json:"port"`
-			CA    string   `json:"ca"` // sent by older clients; ignored
-			Sum   string   `json:"ca_sha256"`
-			Iface string   `json:"iface"`
-			Flags []string `json:"flags"`
-			Fail  string   `json:"fail_policy"`
+			Verb    string   `json:"verb"`
+			Port    int      `json:"port"`
+			CA      string   `json:"ca"`        // sent by older clients; ignored
+			Sum     string   `json:"ca_sha256"` // sent by older clients; ignored
+			Changes []string `json:"changes"`
+			Iface   string   `json:"iface"`
+			Flags   []string `json:"flags"`
+			Fail    string   `json:"fail_policy"`
 		}
 		dec := json.NewDecoder(strings.NewReader(line))
 		dec.DisallowUnknownFields()
@@ -193,7 +196,7 @@ func ParseRequest(line string, ownerUID int) (Request, error) {
 			return Request{}, fmt.Errorf("bad request")
 		}
 		verb, raw.port, raw.arg = strings.ToLower(j.Verb), j.Port, j.Iface
-		raw.sum = j.Sum
+		raw.rest = j.Changes
 		for _, f := range j.Flags {
 			raw.flags[strings.ToLower(f)] = true
 		}
@@ -209,20 +212,14 @@ func ParseRequest(line string, ownerUID int) (Request, error) {
 		// parts[2] is the legacy client uid: ignored on purpose (owner is authoritative).
 		if len(parts) >= 4 {
 			raw.arg = parts[3]
+			raw.rest = parts[3:]
 		}
-		for _, p := range parts[3:] {
+		for _, p := range parts[min(len(parts), 3):] {
 			lp := strings.ToLower(p)
 			if strings.HasPrefix(lp, "fail=") {
 				raw.fail = strings.TrimPrefix(lp, "fail=")
 				if raw.fail == "" {
 					raw.fail = "-" // present but empty: rejected by parseFailPolicy
-				}
-				continue
-			}
-			if strings.HasPrefix(lp, "ca_sha256=") {
-				raw.sum = strings.TrimPrefix(lp, "ca_sha256=")
-				if raw.sum == "" {
-					raw.sum = "-" // present but empty: rejected
 				}
 				continue
 			}

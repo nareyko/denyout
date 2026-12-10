@@ -31,8 +31,8 @@ func TestRenderRulesContainsPort(t *testing.T) {
 		if !strings.Contains(out, "ip6 daddr") {
 			t.Fatalf("linux rules missing ipv6:\n%s", out)
 		}
-		if !strings.Contains(out, "meta mark") {
-			t.Fatalf("linux rules missing mark skip:\n%s", out)
+		if strings.Contains(out, "meta mark") {
+			t.Fatalf("no packet mark may skip the redirect:\n%s", out)
 		}
 		if !strings.Contains(out, "udp dport 443 counter drop") {
 			t.Fatalf("linux rules missing QUIC drop counter by default:\n%s", out)
@@ -96,5 +96,21 @@ func TestRenderWithTUNPreview(t *testing.T) {
 	// Preview must not replace the T0 apply path content.
 	if runtime.GOOS == "linux" && !strings.Contains(out, "denyout-block-quic") {
 		t.Fatalf("T0 QUIC drop missing from preview render:\n%s", out)
+	}
+}
+
+func TestLinuxRulesExemptOnlyTheProxyUser(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("linux only")
+	}
+	out, err := hostguard.Render(hostguard.Spec{ProxyPort: 18443, UID: 1000, ProxyUID: 987})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "meta skuid 987 return") {
+		t.Fatalf("proxy user not exempt:\n%s", out)
+	}
+	if strings.Contains(out, "meta mark") {
+		t.Fatalf("mark exemption present:\n%s", out)
 	}
 }

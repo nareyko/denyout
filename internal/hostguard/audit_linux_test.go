@@ -202,23 +202,6 @@ func TestHandleConnErrorResultAndAuditTailVerb(t *testing.T) {
 	}
 }
 
-func TestHelperRequestLowersUsesAppliedState(t *testing.T) {
-	lastApplyMu.Lock()
-	old, oldOK := lastApplySpec, lastApplyOK
-	lastApplySpec, lastApplyOK = Spec{ProxyPort: 18443}, true
-	lastApplyMu.Unlock()
-	t.Cleanup(func() { lastApplyMu.Lock(); lastApplySpec, lastApplyOK = old, oldOK; lastApplyMu.Unlock() })
-	if helperRequestLowers(Request{Verb: "apply", Port: 18443}) {
-		t.Fatal("same port is not lowering")
-	}
-	if !helperRequestLowers(Request{Verb: "apply", Port: 1}) {
-		t.Fatal("different port is lowering")
-	}
-	if !helperRequestLowers(Request{Verb: "teardown"}) {
-		t.Fatal("teardown lowers")
-	}
-}
-
 func TestCapsAdvertiseAudit(t *testing.T) {
 	r, _ := handleCaps(Request{}, Spec{})
 	if !ParseCapsReply(r).HasCap(CapAudit) {

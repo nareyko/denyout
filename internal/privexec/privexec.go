@@ -30,6 +30,7 @@ var allowed = map[string]bool{
 	"nft": true, "ip": true, "setcap": true, "systemctl": true,
 	"update-ca-certificates": true, "pfctl": true, "security": true,
 	"certutil": true, "taskkill": true,
+	"useradd": true, "userdel": true,
 }
 
 var sysDirs = func() []string {

@@ -16,10 +16,12 @@ const (
 	// CapProxyCap: the helper's own binary carries no file capability, and the proxy
 	// serves redirected traffic only.
 	CapProxyCap = "pcap1"
+	// CapSeparate: the helper runs the proxy under its own user and owns the policy.
+	CapSeparate = "sep1"
 )
 
 // RequiredProtectCaps are the minimum tags Protect On expects after refresh.
-var RequiredProtectCaps = []string{CapQUIC, CapTUN, CapCAPin, CapProxyCap}
+var RequiredProtectCaps = []string{CapQUIC, CapTUN, CapCAPin, CapProxyCap, CapSeparate}
 
 // CapsReply is a parsed OK caps … line.
 type CapsReply struct {

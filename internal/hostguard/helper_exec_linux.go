@@ -3,9 +3,12 @@
 package hostguard
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
+	"time"
 
 	"github.com/nareyko/denyout/internal/protectstate"
 	"github.com/nareyko/denyout/internal/tun"
@@ -18,11 +21,15 @@ type helperEffects struct {
 	stopTun       func() error
 	removeVPN     func() error
 	applyVPN      func(iface string) error
-	approvedCA    func(wantSum string) (string, error)
+	loadPolicy    func() Policy
+	savePolicy    func(Policy) error
+	prepareCA     func() (certPath string, err error)
+	startProxy    func(p Policy) (port, proxyUID int, err error)
+	stopProxy     func()
+	enabled       func() bool
 	apply         func(Spec) error
 	remove        func(Spec) error
 	teardown      func(Spec) error
-	uninstall     func() error
 	clearApplied  func()
 	persist       func(Spec)
 	setFailPolicy func(protectstate.FailPolicy)
@@ -37,11 +44,15 @@ var fx = helperEffects{
 	stopTun:       func() error { return tun.GlobalRuntime().StopReal() },
 	removeVPN:     tun.RemoveVPNEgress,
 	applyVPN:      tun.ApplyVPNEgress,
-	approvedCA:    approvedCAPath,
+	loadPolicy:    loadPolicy,
+	savePolicy:    savePolicy,
+	prepareCA:     ensureManagedCA,
+	startProxy:    startManagedProxy,
+	stopProxy:     managedProxy.Stop,
+	enabled:       protectEnabled,
 	apply:         Apply,
 	remove:        Remove,
 	teardown:      Teardown,
-	uninstall:     UninstallHelper,
 	clearApplied:  clearApplied,
 	persist:       persistHelperState,
 	setFailPolicy: SetFailPolicy,
@@ -52,7 +63,40 @@ var fx = helperEffects{
 		return rt.StatsSnapshot(), rt.IsActive()
 	},
 	suppressT0: suppressT0ForTUN,
-	mitmConfig: mitmConfigFromApprovedCA,
+	mitmConfig: mitmConfigFromManagedCA,
+}
+
+// protectEnabled reports whether Protect is meant to be on, including after a restart
+// that could not restore it yet.
+func protectEnabled() bool {
+	lastApplyMu.Lock()
+	on := lastApplyOK
+	lastApplyMu.Unlock()
+	if on {
+		return true
+	}
+	_, err := os.Stat(helperSpecFile)
+	return err == nil
+}
+
+// startManagedProxy runs the proxy for p under its own account.
+func startManagedProxy(p Policy) (int, int, error) {
+	acc, err := lookupProxyAccount()
+	if err != nil {
+		return 0, 0, err
+	}
+	cert, err := os.ReadFile(managedCACert())
+	if err != nil {
+		return 0, 0, err
+	}
+	key, err := os.ReadFile(managedCAKey())
+	if err != nil {
+		return 0, 0, err
+	}
+	port, err := managedProxy.Start(acc, ManagedProxyConfig{
+		Policy: p, CACertPEM: string(cert), CAKeyPEM: string(key), AuditPath: managedAuditPath(),
+	})
+	return port, acc.UID, err
 }
 
 // helperHandler executes one verb. The returned string is the full reply.
@@ -64,7 +108,7 @@ const replyQuic1 = "OK quic1"
 
 // replyApply also carries the tags a current client requires from apply; a client that
 // does not see them asks for the helper to be reinstalled.
-const replyApply = replyQuic1 + " " + CapCAPin + " " + CapProxyCap
+const replyApply = replyQuic1 + " " + CapCAPin + " " + CapProxyCap + " " + CapSeparate
 
 // helperHandlers maps exactly the verbs of the closed table in helper_proto.go
 // (see TestHelperHandlersMatchVerbTable). A verb without a handler is refused.
@@ -75,6 +119,8 @@ var helperHandlers = map[string]helperHandler{
 	"fail-policy":       handleFailPolicy,
 	"fail-status":       func(Request, Spec) (string, error) { return failStatusReply(), nil },
 	"audit-tail":        handleAuditTail,
+	"policy-get":        func(Request, Spec) (string, error) { return policyReply(), nil },
+	"policy-set":        handlePolicySet,
 	"remove":            handleRemove,
 	"teardown":          handleTeardown,
 	"uninstall-helper":  handleUninstall,
@@ -86,14 +132,34 @@ var helperHandlers = map[string]helperHandler{
 	"vpn-egress-remove": handleVPNRemove,
 }
 
+// requiresAdmin reports whether req would weaken protection, so that only an
+// administrator (peer uid 0) may make it. Everything else the owner may do alone.
+func requiresAdmin(req Request) bool {
+	switch req.Verb {
+	case "remove":
+		return fx.enabled()
+	case "teardown", "uninstall-helper", "tun-start", "vpn-egress-apply", "vpn-egress-remove":
+		return true
+	case "fail-policy":
+		return req.FailPolicy == protectstate.FailOpen && fx.loadPolicy().FailClosed
+	case "policy-set":
+		old := fx.loadPolicy()
+		next, err := old.With(req.Changes)
+		return err != nil || Weakens(old, next, time.Now())
+	}
+	return false
+}
+
 // executeHelperRequest runs one validated request. The caller holds helperOpMu.
 func executeHelperRequest(req Request) (string, error) {
 	h, ok := helperHandlers[req.Verb]
 	if !ok {
 		return "", fmt.Errorf("unknown verb")
 	}
-	spec := Spec{ProxyPort: req.Port, UID: req.UID, AllowQUIC: req.AllowQUIC}
-	return h(req, spec)
+	if !req.Root && requiresAdmin(req) {
+		return "", ErrAuthorizationRequired
+	}
+	return h(req, Spec{UID: req.UID})
 }
 
 func handleCaps(Request, Spec) (string, error) {
@@ -101,35 +167,127 @@ func handleCaps(Request, Spec) (string, error) {
 	if p, e := SelfExe(); e == nil {
 		exe = filepath.Base(p)
 	}
-	return FormatCapsReply(exe, CapQUIC, CapTUN, CapVPN, CapFailPolicy, CapAudit, CapCAPin, CapProxyCap), nil
+	return FormatCapsReply(exe, CapQUIC, CapTUN, CapVPN, CapFailPolicy, CapAudit, CapCAPin, CapProxyCap, CapSeparate), nil
 }
 
 func handleAuditTail(req Request, _ Spec) (string, error) {
 	return FormatAuditTailReply(currentAuditLog().Tail(req.Count))
 }
 
-func handleApply(req Request, spec Spec) (string, error) {
-	ca, err := fx.approvedCA(req.CASum)
-	if err != nil {
-		return "", err // refused before anything changes
+func failPolicyOf(p Policy) protectstate.FailPolicy {
+	if p.FailClosed {
+		return protectstate.FailClosed
 	}
-	spec.CACert = ca
+	return protectstate.FailOpen
+}
+
+// enableProtect starts the proxy for p and points the owner's web traffic at it. It is
+// also how a changed policy takes effect while Protect is on.
+func enableProtect(p Policy, owner int) (int, error) {
+	ca, err := fx.prepareCA()
+	if err != nil {
+		return 0, err
+	}
+	wasOn := fx.enabled()
+	port, proxyUID, err := fx.startProxy(p)
+	if err != nil {
+		return 0, err // refused before the rules change
+	}
+	spec := Spec{ProxyPort: port, ProxyUID: proxyUID, UID: owner, CACert: ca, AllowQUIC: p.AllowQUIC}
 	_ = fx.stopTun()
 	if err := fx.apply(spec); err != nil {
-		return "", err
+		if !wasOn {
+			fx.stopProxy()
+		}
+		return 0, err
 	}
 	lastApplyMu.Lock()
 	lastApplySpec = spec
 	lastApplyOK = true
+	tunSuppressed = false
 	lastApplyMu.Unlock()
-	if req.FailPolicy != "" {
-		fx.setFailPolicy(req.FailPolicy)
-	}
+	fx.setFailPolicy(failPolicyOf(p))
 	fx.persist(spec)
-	return replyApply, nil
+	if p.TUN {
+		if _, err := helperTunStart("tun-start", owner, true, p.QUICMITM); err != nil {
+			fmt.Fprintf(os.Stderr, "denyout helper: tun: %v\n", err)
+		}
+	}
+	return port, nil
+}
+
+func handleApply(req Request, spec Spec) (string, error) {
+	p := fx.loadPolicy()
+	if req.FailPolicy == protectstate.FailClosed && !p.FailClosed {
+		p.FailClosed = true
+		if err := fx.savePolicy(p); err != nil {
+			return "", err
+		}
+	}
+	port, err := enableProtect(p, spec.UID)
+	if err != nil {
+		return "", err
+	}
+	return replyApply + " port=" + strconv.Itoa(port), nil
+}
+
+// policyReply is "OK sep1 " followed by the ManagedStatus as one line of JSON.
+func policyReply() string {
+	st := ManagedStatus{Policy: fx.loadPolicy(), Enabled: fx.enabled()}
+	lastApplyMu.Lock()
+	if lastApplyOK {
+		st.Port = lastApplySpec.ProxyPort
+	}
+	lastApplyMu.Unlock()
+	b, _ := json.Marshal(st)
+	return "OK " + CapSeparate + " " + string(b)
+}
+
+// changePolicy stores next and makes it take effect.
+func changePolicy(next Policy, owner int) error {
+	if err := fx.savePolicy(next); err != nil {
+		return err
+	}
+	lastApplyMu.Lock()
+	on := lastApplyOK
+	lastApplyMu.Unlock()
+	if !on {
+		fx.setFailPolicy(failPolicyOf(next))
+		return nil
+	}
+	_, err := enableProtect(next, owner)
+	return err
+}
+
+func handlePolicySet(req Request, spec Spec) (string, error) {
+	next, err := fx.loadPolicy().With(req.Changes)
+	if err != nil {
+		return "", err
+	}
+	next.expire(time.Now())
+	if err := changePolicy(next, spec.UID); err != nil {
+		return "", err
+	}
+	return policyReply(), nil
+}
+
+// expirePolicy ends timed allows that are over, with or without the desktop running.
+func expirePolicy(owner int, now time.Time) {
+	p := fx.loadPolicy()
+	if !p.expire(now) {
+		return
+	}
+	if err := changePolicy(p, owner); err != nil {
+		fmt.Fprintf(os.Stderr, "denyout helper: end of a temporary allow: %v\n", err)
+	}
 }
 
 func handleFailPolicy(req Request, _ Spec) (string, error) {
+	p := fx.loadPolicy()
+	p.FailClosed = req.FailPolicy == protectstate.FailClosed
+	if err := fx.savePolicy(p); err != nil {
+		return "", err
+	}
 	fx.setFailPolicy(req.FailPolicy)
 	lastApplyMu.Lock()
 	spec, on := lastApplySpec, lastApplyOK
@@ -150,7 +308,9 @@ func dropAppliedState() {
 
 func handleRemove(_ Request, spec Spec) (string, error) {
 	dropAppliedState() // Protect Off
-	if err := fx.remove(spec); err != nil {
+	err := fx.remove(spec)
+	fx.stopProxy() // after the rules: never a redirect to nothing
+	if err != nil {
 		return "", err
 	}
 	return replyQuic1, nil
@@ -158,18 +318,17 @@ func handleRemove(_ Request, spec Spec) (string, error) {
 
 func handleTeardown(_ Request, spec Spec) (string, error) {
 	dropAppliedState()
-	if err := fx.teardown(spec); err != nil {
+	err := fx.teardown(spec)
+	fx.stopProxy()
+	if err != nil {
 		return "", err
 	}
 	return replyQuic1, nil
 }
 
-func handleUninstall(Request, Spec) (string, error) {
-	dropAppliedState()
-	if err := fx.uninstall(); err != nil {
-		return "", err
-	}
-	return replyQuic1, nil
+// handleUninstall removes the rules; the server uninstalls the helper after replying.
+func handleUninstall(_ Request, spec Spec) (string, error) {
+	return handleRemove(Request{}, spec)
 }
 
 func handleQUICStats(Request, Spec) (string, error) {

@@ -3,17 +3,26 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"strconv"
+	"strings"
 
 	"github.com/nareyko/denyout/internal/hostguard"
 	"github.com/nareyko/denyout/internal/protectstate"
 	"github.com/nareyko/denyout/internal/tun"
 )
 
-const hostctlUsage = `Usage: denyout-cli hostctl apply|remove|teardown|render|proxyd|quic-stats|tun-stats|tun-start|tun-stop|audit-tail|tun-rollback-plan|tun-device-plan|tun-device-rollback-plan|vpn-egress-plan|vpn-egress-rollback-plan|vpn-egress-apply|vpn-egress-remove|fail-policy|helper-serve|helper-install|helper-uninstall|caps [flags]
+const hostctlUsage = `Usage: denyout-cli hostctl apply|remove|teardown|policy|render|proxyd|quic-stats|tun-stats|tun-start|tun-stop|audit-tail|tun-rollback-plan|tun-device-plan|tun-device-rollback-plan|vpn-egress-plan|vpn-egress-rollback-plan|vpn-egress-apply|vpn-egress-remove|fail-policy|helper-serve|helper-install|helper-uninstall|caps [flags]
 
   Privileged helper for Protect this computer (transparent redirect + CA trust).
-  proxyd runs the transparent proxy (started after setcap so SO_MARK works).
+  apply  turn protection on. Linux: the helper runs the proxy as the denyout-proxy user.
+  remove turn protection off (needs administrator rights).
+  policy [show]        print what the helper enforces (Linux).
+  policy CHANGE...     change it (Linux). Changes that let more through need administrator
+    rights: profile=browse|agent ask=on|off allow=HOST unallow=HOST
+    allow-until=HOST@RFC3339 quic=allow|block fail=open|closed feed:ID=on|off poll=HOURS
+    private=allow|block tun=on|off quic-mitm=on|off
+  proxyd runs the transparent proxy under your own account (macOS, Windows).
   teardown removes redirect rules and the system CA (used by denyout-cli uninstall).
   quic-stats prints nft UDP/443 drop counters (Linux; helper or root).
   tun-stats|tun-start|tun-stop  T1 helper protocol (stub unless --real / DENYOUT_TUN_E2E / TunDataplane).
@@ -42,6 +51,7 @@ Flags:
   --iface IF   VPN egress interface (vpn-egress-plan/apply; e.g. wg0)
   --real       with tun-start|stop: request real denyout0 (helper; Linux)
   --fail-policy P  with apply: open|closed proxy-loss policy sent to the helper
+  --set CHANGE     with apply: a policy change (Linux; repeatable)
   --allow-quic allow UDP/443 (HTTP/3); default is drop QUIC so browsers use TCP MITM
   --tun        with render: append T1 steer table preview (not applied)
   --ask        Ask mode policy (proxyd)
@@ -71,9 +81,13 @@ type hostctlOps struct {
 	serveHelper      func() error
 	elevateUninstall func() error
 	uninstallHelper  func() error
+	managed          func() bool // Linux: the helper runs the proxy and owns the policy
+	enable           func(uid int, changes []string) (int, error)
+	policyStatus     func() (hostguard.ManagedStatus, error)
+	policyChange     func(changes []string) error
+	policySend       func(changes []string) error
 	elevateApply     func(port int, ca string, uid int, allowQUIC bool) error
-	apply            func(spec hostguard.Spec) error
-	handOver         func(spec hostguard.Spec) error
+	apply            func(spec hostguard.Spec, changes []string) error
 	elevateRemove    func(port, uid int) error
 	remove           func(spec hostguard.Spec) error
 	elevateTeardown  func(port, uid int) error
@@ -112,12 +126,16 @@ func realHostctlOps() hostctlOps {
 		elevateUninstall: hostguard.ElevateUninstallHelper,
 		uninstallHelper:  hostguard.UninstallHelper,
 		elevateApply:     hostguard.ElevateApply,
+		managed:          hostguard.Managed,
+		enable:           hostguard.Enable,
+		policyStatus:     hostguard.HelperStatus,
+		policyChange:     hostguard.ChangePolicy,
+		policySend:       hostguard.HelperChangePolicy,
 		apply:            hostguard.ApplyAuthorized,
-		handOver:         hostguard.HandOverToHelper,
 		elevateRemove:    hostguard.ElevateRemove,
-		remove:           hostguard.Remove,
+		remove:           hostguard.RemoveAuthorized,
 		elevateTeardown:  hostguard.ElevateTeardown,
-		teardown:         hostguard.Teardown,
+		teardown:         hostguard.TeardownAuthorized,
 		render:           hostguard.Render,
 		renderWithTUN:    hostguard.RenderWithTUNPreview,
 	}
@@ -134,6 +152,8 @@ type hostctlHandler func(action string, rest []string) int
 // remove, teardown) which share one flag set.
 var hostctlActions = map[string]hostctlHandler{
 	"proxyd":                   func(_ string, rest []string) int { return cmdHostctlProxyd(rest) },
+	"managed-proxy":            func(_ string, rest []string) int { return cmdHostctlManagedProxy(rest) },
+	"policy":                   hostctlPolicy,
 	"quic-stats":               hostctlQUICStats,
 	"tun-stats":                hostctlTun,
 	"tun-start":                hostctlTun,
@@ -396,6 +416,7 @@ type hostctlSpecOpts struct {
 	allowQUIC  bool
 	failPolicy string
 	tunPreview bool
+	sets       []string // --set policy changes (Linux)
 }
 
 func (o hostctlSpecOpts) spec() hostguard.Spec {
@@ -412,6 +433,7 @@ func parseHostctlSpecArgs(rest []string) (hostctlSpecOpts, *cliExit) {
 			{names: []string{"--port"}, eq: true, set: setInt(&o.port)},
 			{names: []string{"--ca"}, eq: true, set: setStr(&o.ca)},
 			uidFlag(&o.uid),
+			{names: []string{"--set"}, eq: true, set: func(v string) string { o.sets = append(o.sets, v); return "" }},
 		},
 		bools: map[string]func(){
 			"--no-elevate": func() { o.noElevate = true },
@@ -451,11 +473,26 @@ func hostctlRender(o hostctlSpecOpts) int {
 	return 0
 }
 
-func hostctlApply(o hostctlSpecOpts) int {
+// applyChanges turns the apply flags into policy changes (Linux).
+func (o hostctlSpecOpts) applyChanges() []string {
+	var c []string
+	if o.allowQUIC {
+		c = append(c, "quic=allow")
+	}
 	if o.failPolicy != "" {
-		if !protectstate.ValidFailPolicy(o.failPolicy) {
-			return failExit("denyout-cli hostctl: --fail-policy must be open or closed").emit()
-		}
+		c = append(c, "fail="+o.failPolicy)
+	}
+	return append(c, o.sets...)
+}
+
+func hostctlApply(o hostctlSpecOpts) int {
+	if o.failPolicy != "" && !protectstate.ValidFailPolicy(o.failPolicy) {
+		return failExit("denyout-cli hostctl: --fail-policy must be open or closed").emit()
+	}
+	if hostOps.managed() {
+		return hostctlApplyManaged(o)
+	}
+	if o.failPolicy != "" {
 		hostOps.failPolicyLocal(protectstate.FailPolicy(o.failPolicy))
 	}
 	if !o.noElevate {
@@ -464,14 +501,59 @@ func hostctlApply(o hostctlSpecOpts) int {
 		}
 		return 0
 	}
-	if err := hostOps.apply(o.spec()); err != nil {
+	if err := hostOps.apply(o.spec(), nil); err != nil {
 		return hostctlErr(err)
 	}
-	// Refresh helper unit/binary after every elevated apply (covers upgrades + first install).
-	if hostOps.installHelper(o.uid) == nil {
-		if err := hostOps.handOver(o.spec()); err != nil {
-			return hostctlErr(err)
+	return 0
+}
+
+func hostctlApplyManaged(o hostctlSpecOpts) int {
+	if o.port != 0 || o.ca != "" {
+		fmt.Fprintln(os.Stderr, "denyout-cli hostctl apply: --port and --ca are not needed any more (the DenyOut helper runs the proxy); ignored")
+	}
+	var err error
+	if o.noElevate {
+		err = hostOps.apply(o.spec(), o.applyChanges())
+	} else {
+		_, err = hostOps.enable(o.uid, o.applyChanges())
+	}
+	if err != nil {
+		return hostctlErr(err)
+	}
+	fmt.Println("Protection is on.")
+	return 0
+}
+
+// hostctlPolicy shows or changes the policy the helper enforces (Linux).
+func hostctlPolicy(_ string, rest []string) int {
+	noElevate := false
+	var changes []string
+	for _, a := range rest {
+		switch {
+		case a == "--no-elevate":
+			noElevate = true
+		case a == "show" && len(changes) == 0:
+		case strings.HasPrefix(a, "-"):
+			return failExit("denyout-cli hostctl policy: unknown flag %q", a).emit()
+		default:
+			changes = append(changes, a)
 		}
+	}
+	if len(changes) == 0 {
+		st, err := hostOps.policyStatus()
+		if err != nil {
+			return hostctlFail("policy", err)
+		}
+		b, _ := json.MarshalIndent(st, "", "  ")
+		fmt.Println(string(b))
+		return 0
+	}
+	change := hostOps.policyChange
+	if noElevate {
+		change = hostOps.policySend
+	}
+	if err := change(changes); err != nil {
+		return hostctlFail("policy", err)
 	}
 	return 0
 }

@@ -2,7 +2,6 @@ package hostguard
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,9 +45,10 @@ func TestEveryMutatingVerbHasAuditDecision(t *testing.T) {
 		"uninstall-helper": {Verb: "uninstall-helper"},
 		"tun-stop":         {Verb: "tun-stop"},
 		"fail-policy":      {Verb: "fail-policy", FailPolicy: protectstate.FailOpen},
+		"policy-set":       {Verb: "policy-set", Weakening: true},
 	}
 	notLowering := map[string]Request{
-		"apply":             {Verb: "apply", Port: 18443},
+		"apply":             {Verb: "apply"},
 		"tun-start":         {Verb: "tun-start"},
 		"vpn-egress-apply":  {Verb: "vpn-egress-apply", Iface: "wg0"},
 		"vpn-egress-remove": {Verb: "vpn-egress-remove"},
@@ -58,7 +58,7 @@ func TestEveryMutatingVerbHasAuditDecision(t *testing.T) {
 			continue
 		}
 		if req, ok := lowering[v]; ok {
-			if !requestLowers(req, Spec{}, false, protectstate.FailClosed) {
+			if !requestLowers(req, protectstate.FailClosed) {
 				t.Errorf("%s should lower protection", v)
 			}
 			continue
@@ -68,55 +68,64 @@ func TestEveryMutatingVerbHasAuditDecision(t *testing.T) {
 			t.Errorf("mutating verb %q has no audit decision: add it to lowering or notLowering", v)
 			continue
 		}
-		if requestLowers(req, Spec{}, false, protectstate.FailClosed) {
+		if requestLowers(req, protectstate.FailClosed) {
 			t.Errorf("%s must not be flagged as lowering", v)
 		}
 	}
 }
 
 func TestRequestLowers(t *testing.T) {
-	prev := Spec{ProxyPort: 18443}
 	cases := []struct {
 		name string
 		req  Request
 		eff  protectstate.FailPolicy
-		prev bool
 		want bool
 	}{
-		{"fail-policy open from closed", Request{Verb: "fail-policy", FailPolicy: "open"}, "closed", false, true},
-		{"fail-policy open when already open", Request{Verb: "fail-policy", FailPolicy: "open"}, "open", false, false},
-		{"fail-policy closed", Request{Verb: "fail-policy", FailPolicy: "closed"}, "open", false, false},
-		{"apply same port", Request{Verb: "apply", Port: 18443}, "open", true, false},
-		{"apply other port", Request{Verb: "apply", Port: 9999}, "open", true, true},
-		{"apply allow quic", Request{Verb: "apply", Port: 18443, AllowQUIC: true}, "open", true, true},
-		{"apply open over closed", Request{Verb: "apply", Port: 18443, FailPolicy: "open"}, "closed", true, true},
-		{"first apply", Request{Verb: "apply", Port: 9999, AllowQUIC: true}, "open", false, false},
-		{"caps", Request{Verb: "caps"}, "open", true, false},
-		{"audit-tail", Request{Verb: "audit-tail"}, "open", true, false},
+		{"fail-policy open from closed", Request{Verb: "fail-policy", FailPolicy: "open"}, "closed", true},
+		{"fail-policy open when already open", Request{Verb: "fail-policy", FailPolicy: "open"}, "open", false},
+		{"fail-policy closed", Request{Verb: "fail-policy", FailPolicy: "closed"}, "open", false},
+		{"apply", Request{Verb: "apply"}, "closed", false},
+		{"policy tighten", Request{Verb: "policy-set"}, "open", false},
+		{"policy weaken", Request{Verb: "policy-set", Weakening: true}, "open", true},
+		{"caps", Request{Verb: "caps"}, "open", false},
+		{"audit-tail", Request{Verb: "audit-tail"}, "open", false},
 	}
 	for _, c := range cases {
-		if got := requestLowers(c.req, prev, c.prev, c.eff); got != c.want {
+		if got := requestLowers(c.req, c.eff); got != c.want {
 			t.Errorf("%s: got %v want %v", c.name, got, c.want)
 		}
 	}
 }
 
+// A request made with administrator rights is not evidence of tampering.
+func TestAuthorizedRequestIsNotSuspicious(t *testing.T) {
+	peer := PeerInfo{PID: 42, UID: 0, Exe: "/usr/bin/nc", ExeClass: ExeOther, Comm: "nc"}
+	ev := buildAuditEvent(t0, Request{Verb: "remove", Root: true}, peer, AuditOK, "", true)
+	if r := SuspiciousReason(ev, 0); r != "" {
+		t.Fatalf("authorised remove flagged: %s", r)
+	}
+	ev = buildAuditEvent(t0, Request{Verb: "remove"}, peer, AuditOK, "", true)
+	if SuspiciousReason(ev, 0) == "" {
+		t.Fatal("an unauthorised lowering request from another program must be flagged")
+	}
+}
+
 func TestBuildAuditEventKeepsOnlyValidatedFields(t *testing.T) {
 	peer := PeerInfo{PID: 42, UID: 1000, Exe: "/usr/bin/nc", ExeClass: ExeOther, Comm: "nc"}
-	req := Request{Verb: "apply", Port: 18443, UID: 1000, CASum: "secret-ca-value", AllowQUIC: true, FailPolicy: "closed", Iface: "", JSON: true}
+	req := Request{Verb: "apply", Port: 18443, UID: 1000, Changes: []string{"allow=secret-host"}, FailPolicy: "closed", Iface: "", JSON: true}
 	ev := buildAuditEvent(t0, req, peer, AuditOK, "", false)
-	if ev.Verb != "apply" || !ev.Mutating || ev.Port != 18443 || !ev.AllowQUIC || ev.FailPolicy != "closed" || ev.Result != AuditOK {
+	if ev.Verb != "apply" || !ev.Mutating || ev.FailPolicy != "closed" || ev.Result != AuditOK {
 		t.Fatalf("%+v", ev)
 	}
 	b, _ := json.Marshal(ev)
-	if strings.Contains(string(b), "secret-ca-value") {
-		t.Fatalf("CA fingerprint leaked into the audit event: %s", b)
+	if strings.Contains(string(b), "secret-host") {
+		t.Fatalf("request payload leaked into the audit event: %s", b)
 	}
 	if ev.Time != "2026-11-18T10:00:00.000000123Z" || ev.TS != t0.UnixNano() {
 		t.Fatalf("time %q ts %d", ev.Time, ev.TS)
 	}
 	vpn := buildAuditEvent(t0, Request{Verb: "vpn-egress-apply", Iface: "wg0"}, peer, AuditError, "handler_failed", false)
-	if vpn.Iface != "wg0" || vpn.Port != 0 || vpn.Reason != "handler_failed" {
+	if vpn.Iface != "wg0" || vpn.Reason != "handler_failed" {
 		t.Fatalf("%+v", vpn)
 	}
 	if ro := buildAuditEvent(t0, Request{Verb: "caps"}, peer, AuditOK, "", false); ro.Mutating {
@@ -432,7 +441,7 @@ func auditLine(t *testing.T, e AuditEvent, ts int64) string {
 
 func TestFileOnDiskHoldsNoRequestPayload(t *testing.T) {
 	l, path := newTestLog(t, 0)
-	req := Request{Verb: "apply", Port: 18443, CASum: "TOPSECRET", AllowQUIC: false, FailPolicy: "closed", JSON: true}
+	req := Request{Verb: "apply", Port: 18443, Changes: []string{"allow=TOPSECRET"}, FailPolicy: "closed", JSON: true}
 	l.Record(buildAuditEvent(t0, req, PeerInfo{PID: 3, UID: 1000, Exe: "/usr/bin/python3", Comm: "python3"}, AuditOK, "", false))
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -441,7 +450,7 @@ func TestFileOnDiskHoldsNoRequestPayload(t *testing.T) {
 	if strings.Contains(string(b), "TOPSECRET") || strings.Count(string(b), "\n") != 1 {
 		t.Fatalf("%s", b)
 	}
-	if !strings.Contains(string(b), fmt.Sprintf(`"port":%d`, 18443)) {
+	if !strings.Contains(string(b), `"fail_policy":"closed"`) {
 		t.Fatalf("validated value missing: %s", b)
 	}
 }

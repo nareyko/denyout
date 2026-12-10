@@ -10,7 +10,8 @@ import (
 	"strings"
 )
 
-// ElevateApply re-executes `denyout hostctl apply` with admin rights.
+// ElevateApply re-executes `denyout hostctl apply` with admin rights (macOS, Windows;
+// Linux uses Enable).
 // Tries the privileged helper first (no password) when available.
 // allowQUIC=false (default product path) drops UDP/443 so browsers use TCP MITM.
 func ElevateApply(proxyPort int, caCert string, uid int, allowQUIC bool) error {
@@ -23,8 +24,6 @@ func ElevateApply(proxyPort int, caCert string, uid int, allowQUIC bool) error {
 			uid = u
 		}
 	}
-	// Best effort: if it fails the helper refuses and we fall through to elevation.
-	_ = approveCAIfRoot(caCert, uid)
 	if err := HelperApply(proxyPort, caCert, uid, allowQUIC); err == nil {
 		return nil
 	}
@@ -52,7 +51,7 @@ func ElevateRemove(proxyPort int, uid int) error {
 	if err := HelperRemove(proxyPort, uid); err == nil {
 		return nil
 	}
-	exe, err := SelfExe()
+	exe, err := elevationExe()
 	if err != nil {
 		return err
 	}
@@ -70,7 +69,7 @@ func ElevateTeardown(proxyPort int, uid int) error {
 	if err := HelperTeardown(proxyPort, uid); err == nil {
 		return nil
 	}
-	exe, err := SelfExe()
+	exe, err := elevationExe()
 	if err != nil {
 		return err
 	}
@@ -116,7 +115,7 @@ func ElevateUninstallHelper() error {
 	if os.Geteuid() == 0 {
 		return UninstallHelper()
 	}
-	exe, err := SelfExe()
+	exe, err := elevationExe()
 	if err != nil {
 		return err
 	}

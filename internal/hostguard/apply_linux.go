@@ -5,10 +5,10 @@ package hostguard
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/nareyko/denyout/internal/privexec"
-	"path/filepath"
 )
 
 func applyRedirect(spec Spec) error {
@@ -30,27 +30,7 @@ func applyRedirect(spec Spec) error {
 	if out, err := privexec.Output("nft", "-f", path); err != nil {
 		return fmt.Errorf("nft apply: %w (need root / CAP_NET_ADMIN): %s", err, strings.TrimSpace(string(out)))
 	}
-	if exe, err := os.Executable(); err == nil {
-		setProxyCapability(exe)
-	}
 	return nil
-}
-
-// setProxyCapability lets the proxy binary SO_MARK its upstream dials so nft can skip
-// them. The root helper's private copy never runs the proxy, so it gets no capability
-// (and loses one left by an earlier version).
-func setProxyCapability(exe string) {
-	if isHelperCopy(exe) {
-		privexec.Best("setcap", "-r", filepath.Join(helperTrustedDir, "denyout-cli"))
-		return
-	}
-	privexec.Best("setcap", "cap_net_admin=ep", exe)
-}
-
-// isHelperCopy reports whether exe is inside the helper's directory. The path of a
-// replaced running binary ends in " (deleted)", so only the directory is compared.
-func isHelperCopy(exe string) bool {
-	return filepath.Dir(exe) == helperTrustedDir
 }
 
 func removeRedirect(spec Spec) error {

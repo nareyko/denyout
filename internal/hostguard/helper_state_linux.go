@@ -3,6 +3,7 @@
 package hostguard
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -42,13 +43,12 @@ func persistHelperState(spec Spec) {
 
 func forgetHelperState() { _ = os.Remove(helperSpecFile) }
 
-// reconcileHelperOnStart restores full protection after a helper crash/restart.
+// reconcileHelperOnStart restores Protect after a reboot or a helper restart.
 //
-// The state file exists only while Protect is meant to be On (clean Protect Off and
-// SIGTERM remove it). If it exists AND our nft table is still in the kernel, the helper
-// died abnormally, possibly leaving the TUN-suppressed ruleset (IPv4 redirect gone):
-// re-apply the full non-suppressed ruleset from the persisted intent. If the table is
-// gone (reboot) nothing is applied, so boot never silently turns Protect on.
+// The state file exists from Protect On until an authorised Protect Off, so if it is
+// there the proxy is started again and the rules are re-applied: protection does not
+// depend on the desktop being started. A file left by an earlier release is honoured only
+// while its rules are still in the kernel, because nothing guaranteed a running proxy.
 func reconcileHelperOnStart(ownerUID int) {
 	b, err := os.ReadFile(helperSpecFile)
 	if err != nil {
@@ -59,18 +59,30 @@ func reconcileHelperOnStart(ownerUID int) {
 		forgetHelperState()
 		return
 	}
-	if p := decodeHelperFailPolicy(b); p != "" {
-		SetFailPolicy(p)
+	if helperStateIsLegacy(b) {
+		if _, err := privexec.Output("nft", "list", "table", "inet", "denyout"); err != nil {
+			forgetHelperState()
+			return
+		}
 	}
-	if _, err := privexec.Output("nft", "list", "table", "inet", "denyout"); err != nil {
-		forgetHelperState() // rules are gone: nothing to restore
+	p := fx.loadPolicy()
+	fx.setFailPolicy(failPolicyOf(p))
+	managedProxy.preferred = spec.ProxyPort
+	if _, err := enableProtect(p, ownerUID); err != nil {
+		fmt.Fprintf(os.Stderr, "denyout helper: restore protection: %v\n", err)
+		// Keep the intent. The watchdog applies the fail policy until the proxy runs.
+		spec.AllowQUIC = p.AllowQUIC
+		lastApplyMu.Lock()
+		lastApplySpec, lastApplyOK, tunSuppressed = spec, true, false
+		lastApplyMu.Unlock()
+		if p.FailClosed {
+			_ = redirector.Apply(spec)
+			writeHelperState("blocked proxy_down")
+		} else {
+			_ = redirector.Remove(spec)
+			writeHelperState("degraded proxy_down")
+		}
 		return
 	}
-	if err := redirector.Apply(spec); err != nil {
-		return
-	}
-	lastApplyMu.Lock()
-	lastApplySpec, lastApplyOK, tunSuppressed = spec, true, false
-	lastApplyMu.Unlock()
 	writeHelperState("protected restored_after_restart")
 }

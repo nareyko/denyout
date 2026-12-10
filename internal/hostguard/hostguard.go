@@ -41,6 +41,7 @@ var ErrDriverMissing = errors.New("denyout hostguard: WinDivert driver not found
 type Spec struct {
 	ProxyPort int
 	UID       int    // desktop user uid (Unix); ignored on Windows
+	ProxyUID  int    // uid the proxy runs as (Linux); its traffic is never redirected
 	CACert    string // path to DenyOut CA PEM
 	DryRun    bool   // render only; do not apply
 	// AllowQUIC: when true, do not drop UDP/443 (Chrome HTTP/3 may bypass MITM).

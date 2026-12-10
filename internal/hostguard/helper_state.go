@@ -18,7 +18,9 @@ type persistedHelperState struct {
 	FailPolicy string `json:"fail_policy,omitempty"`
 }
 
-const helperStateVersion = 1
+// helperStateVersion 2: the helper runs the proxy itself, so the state means "Protect is
+// on" and is restored after a reboot. Version 1 files are from earlier releases.
+const helperStateVersion = 2
 
 // encodeHelperState stores only the user-intent part of the spec (never the TUN
 // suppression flags: those describe a transient data-plane state).
@@ -50,6 +52,13 @@ func decodeHelperFailPolicy(b []byte) protectstate.FailPolicy {
 	return ""
 }
 
+// helperStateIsLegacy reports whether b was written by a release that did not run the
+// proxy itself.
+func helperStateIsLegacy(b []byte) bool {
+	var st persistedHelperState
+	return json.Unmarshal(b, &st) == nil && st.Version < helperStateVersion
+}
+
 // decodeHelperState parses and validates a persisted state against the configured owner.
 // Anything suspicious yields an error and the state is ignored (fail safe: no re-apply).
 func decodeHelperState(b []byte, ownerUID int) (Spec, error) {
@@ -60,7 +69,7 @@ func decodeHelperState(b []byte, ownerUID int) (Spec, error) {
 	if err := json.Unmarshal(b, &st); err != nil {
 		return Spec{}, fmt.Errorf("helper state: %w", err)
 	}
-	if st.Version != helperStateVersion {
+	if st.Version != helperStateVersion && st.Version != 1 {
 		return Spec{}, fmt.Errorf("helper state: unsupported version %d", st.Version)
 	}
 	s := st.Spec

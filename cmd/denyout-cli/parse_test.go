@@ -262,7 +262,7 @@ func TestParseUninstallArgs(t *testing.T) {
 func TestParseHostctlSpecArgs(t *testing.T) {
 	o, ex := parseHostctlSpecArgs([]string{"--port", "9", "--ca=/c", "--uid", "7", "--no-elevate", "--allow-quic", "--tun", "--fail-policy=open"})
 	want := hostctlSpecOpts{port: 9, ca: "/c", uid: 7, noElevate: true, allowQUIC: true, tunPreview: true, failPolicy: "open"}
-	if ex != nil || o != want {
+	if ex != nil || !reflect.DeepEqual(o, want) {
 		t.Fatalf("%+v %v", o, ex)
 	}
 	if o.spec().ProxyPort != 9 || o.spec().CACert != "/c" || o.spec().UID != 7 || !o.spec().AllowQUIC {

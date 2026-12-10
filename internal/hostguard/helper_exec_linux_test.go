@@ -31,6 +31,7 @@ func TestExecuteHelperRequestSafeVerbs(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
+			c.req.Root = true
 			got, err := executeHelperRequest(c.req)
 			if c.wantErr != "" {
 				if err == nil || err.Error() != c.wantErr {

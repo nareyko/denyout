@@ -52,7 +52,7 @@ func TestReadCACert(t *testing.T) {
 	owner := os.Getuid()
 	good := writeCert(t, dir, true)
 	canonical, sum, err := readCACert(good, owner)
-	if err != nil || !validCASum(sum) {
+	if err != nil || len(sum) != 64 {
 		t.Fatalf("valid CA rejected: %v %q", err, sum)
 	}
 	if _, _, err := readCACert(writeCert(t, t.TempDir(), false), owner); err == nil {

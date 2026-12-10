@@ -106,7 +106,8 @@ type Sink struct {
 	version  string
 	file     *os.File
 	closed   bool
-	maxBytes int64 // 0 → DefaultMaxBytes; <0 disables rotation
+	maxBytes int64       // 0 → DefaultMaxBytes; <0 disables rotation
+	mode     os.FileMode // 0 → 0600
 }
 
 // Open creates a sink. Empty path disables file output.
@@ -123,6 +124,30 @@ func Open(path string, stdout bool, version string) (*Sink, error) {
 		s.file = f
 	}
 	return s, nil
+}
+
+// SetGroupReadable makes the log, including files created by rotation, readable by its
+// group (0640 instead of 0600).
+func (s *Sink) SetGroupReadable() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.mode = 0o640
+	if s.file != nil {
+		return s.file.Chmod(s.mode)
+	}
+	return nil
+}
+
+// openFile opens the log for appending with the sink's mode. Caller holds s.mu.
+func (s *Sink) openFile() (*os.File, error) {
+	if s.mode == 0 {
+		return os.OpenFile(s.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	}
+	f, err := os.OpenFile(s.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, s.mode)
+	if err == nil {
+		_ = f.Chmod(s.mode) // the umask may have removed bits
+	}
+	return f, err
 }
 
 // SetMaxBytes overrides rotation threshold (bytes). Negative disables rotation.
@@ -170,7 +195,7 @@ func (s *Sink) Log(ev Event) error {
 	defer s.mu.Unlock()
 	// A failed reopen after rotation must not silently drop the audit trail forever.
 	if s.file == nil && s.path != "" && !s.closed {
-		f, err := os.OpenFile(s.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		f, err := s.openFile()
 		if err != nil {
 			if s.stdout {
 				_, _ = os.Stdout.Write(line)
@@ -212,13 +237,13 @@ func (s *Sink) maybeRotateLocked() {
 	rotated := s.path + "." + time.Now().UTC().Format("20060102T150405") + ".bak"
 	if err := os.Rename(s.path, rotated); err != nil {
 		// Re-open original path if rename failed.
-		f, openErr := os.OpenFile(s.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		f, openErr := s.openFile()
 		if openErr == nil {
 			s.file = f
 		}
 		return
 	}
-	f, err := os.OpenFile(s.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	f, err := s.openFile()
 	if err != nil {
 		return
 	}
