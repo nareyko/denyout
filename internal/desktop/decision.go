@@ -3,7 +3,6 @@ package desktop
 import (
 	"fmt"
 	"os/exec"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -201,8 +200,13 @@ func nativeDecisionDialog(p DecisionPrompt) string {
 	}
 }
 
+const osascriptDecision = `on run argv
+set r to button returned of (display dialog (item 2 of argv) buttons {"Decide later","Allow this site","Keep blocked"} default button "Decide later" with title (item 3 of argv))
+return r
+end run`
+
 func nativeDecisionDialogSyncOpts(title, text string, wrapAgent bool) string {
-	switch runtime.GOOS {
+	switch dialogGOOS {
 	case "linux":
 		if zenity, err := exec.LookPath("zenity"); err == nil {
 			choices := []string{
@@ -255,9 +259,7 @@ func nativeDecisionDialogSyncOpts(title, text string, wrapAgent bool) string {
 			return mapDecisionTag(strings.TrimSpace(string(out)))
 		}
 	case "darwin":
-		script := fmt.Sprintf(`set r to button returned of (display dialog %q buttons {"Decide later","Allow this site","Keep blocked"} default button "Decide later" with title %q)
-return r`, text, title)
-		out, err := exec.Command("osascript", "-e", script).Output()
+		out, err := runOsascript(osascriptDecision, text, title)
 		if err != nil {
 			return DecisionLater
 		}

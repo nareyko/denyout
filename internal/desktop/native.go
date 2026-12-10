@@ -48,12 +48,26 @@ func askDialogWithTimeout(host, reason, profileName string) string {
 	}
 }
 
+const osascriptConfirm = `on run argv
+set r to button returned of (display dialog (item 2 of argv) buttons {item 4 of argv, item 5 of argv} default button (item 4 of argv) with title (item 3 of argv))
+return r
+end run`
+
+const powershellConfirm = `Add-Type -AssemblyName PresentationFramework
+$r = [System.Windows.MessageBox]::Show($env:DENYOUT_DIALOG_TEXT, $env:DENYOUT_DIALOG_TITLE, 'YesNo', 'Question')
+if ($r -eq 'Yes') { 'yes' } else { 'no' }`
+
+const osascriptEntry = `on run argv
+set r to text returned of (display dialog (item 2 of argv) default answer (item 3 of argv) with title (item 4 of argv))
+return r
+end run`
+
 // nativeConfirm Yes/No; returns true if primary (yesLabel) chosen.
 func nativeConfirm(title, text, yesLabel, noLabel string) bool {
 	if title == "" {
 		title = "DenyOut"
 	}
-	switch runtime.GOOS {
+	switch dialogGOOS {
 	case "linux":
 		if zenity, err := exec.LookPath("zenity"); err == nil {
 			cmd := exec.Command(zenity, "--question", "--title="+title, "--text="+text,
@@ -64,15 +78,10 @@ func nativeConfirm(title, text, yesLabel, noLabel string) bool {
 			return exec.Command(kdialog, "--yesno", text, "--yes-label", yesLabel, "--no-label", noLabel, "--title", title).Run() == nil
 		}
 	case "darwin":
-		script := fmt.Sprintf(`set r to button returned of (display dialog %q buttons {%q,%q} default button %q with title %q)
-return r`, text, noLabel, yesLabel, noLabel, title)
-		out, err := exec.Command("osascript", "-e", script).Output()
+		out, err := runOsascript(osascriptConfirm, text, title, noLabel, yesLabel)
 		return err == nil && strings.Contains(string(out), yesLabel)
 	case "windows":
-		ps := fmt.Sprintf(`Add-Type -AssemblyName PresentationFramework
-$r = [System.Windows.MessageBox]::Show(%q, %q, 'YesNo', 'Question')
-if ($r -eq 'Yes') { 'yes' } else { 'no' }`, text, title)
-		out, _ := exec.Command("powershell", "-NoProfile", "-Command", ps).Output()
+		out, _ := runPowershellDialog(powershellConfirm, text, title)
 		return strings.TrimSpace(string(out)) == "yes"
 	}
 	return false
@@ -80,7 +89,7 @@ if ($r -eq 'Yes') { 'yes' } else { 'no' }`, text, title)
 
 // nativeListChoice returns selected string or "".
 func nativeEntry(title, text, preset string) (string, bool) {
-	switch runtime.GOOS {
+	switch dialogGOOS {
 	case "linux":
 		if zenity, err := exec.LookPath("zenity"); err == nil {
 			args := []string{"--entry", "--title=" + title, "--text=" + text, "--width=480"}
@@ -94,9 +103,7 @@ func nativeEntry(title, text, preset string) (string, bool) {
 			return strings.TrimSpace(string(out)), true
 		}
 	case "darwin":
-		script := fmt.Sprintf(`set r to text returned of (display dialog %q default answer %q with title %q)
-return r`, text, preset, title)
-		out, err := exec.Command("osascript", "-e", script).Output()
+		out, err := runOsascript(osascriptEntry, text, preset, title)
 		if err != nil {
 			return "", false
 		}

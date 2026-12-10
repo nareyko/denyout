@@ -18,6 +18,7 @@ type fakeDialog struct {
 	gotArgs  []string
 	combined bool
 	calls    int
+	gotEnv   []string
 }
 
 func installFakeDialog(t *testing.T, goos string, tools ...string) *fakeDialog {
@@ -26,8 +27,8 @@ func installFakeDialog(t *testing.T, goos string, tools ...string) *fakeDialog {
 	for _, n := range tools {
 		f.tools[n] = true
 	}
-	og, ol, oe := dialogGOOS, dialogLookPath, dialogExec
-	t.Cleanup(func() { dialogGOOS, dialogLookPath, dialogExec = og, ol, oe })
+	og, ol, oe, ov := dialogGOOS, dialogLookPath, dialogExec, dialogExecEnv
+	t.Cleanup(func() { dialogGOOS, dialogLookPath, dialogExec, dialogExecEnv = og, ol, oe, ov })
 	dialogGOOS = goos
 	dialogLookPath = func(n string) (string, error) {
 		if f.tools[n] {
@@ -38,6 +39,11 @@ func installFakeDialog(t *testing.T, goos string, tools ...string) *fakeDialog {
 	dialogExec = func(combined bool, name string, args ...string) ([]byte, error) {
 		f.calls++
 		f.gotName, f.gotArgs, f.combined = name, args, combined
+		return []byte(f.out), f.err
+	}
+	dialogExecEnv = func(env []string, name string, args ...string) ([]byte, error) {
+		f.calls++
+		f.gotName, f.gotArgs, f.gotEnv = name, args, env
 		return []byte(f.out), f.err
 	}
 	return f
@@ -88,14 +94,6 @@ func TestParseAsk(t *testing.T) {
 }
 
 func TestScriptBuilders(t *testing.T) {
-	s := osascriptAskScript(`say "x"`)
-	if !strings.Contains(s, `display dialog "say \"x\""`) || !strings.Contains(s, `buttons {"Keep blocked","Allow once","Always allow"}`) {
-		t.Fatal(s)
-	}
-	p := powershellAskScript("hi")
-	if !strings.Contains(p, `Show("hi", 'DenyOut - new site', 'YesNoCancel', 'Question')`) || !strings.Contains(p, "'once'") {
-		t.Fatal(p)
-	}
 	if a := kdialogAskArgs("t"); a[0] != "--yesnocancel" || a[1] != "t" || a[len(a)-1] != "DenyOut" {
 		t.Fatal(a)
 	}
@@ -267,10 +265,6 @@ func TestDenialsChooserDarwin(t *testing.T) {
 	if len(r.lines) != 2 || strings.Contains(r.lines[0], `"`) {
 		t.Fatal(r.lines)
 	}
-	script := darwinDenialsScript(r.lines)
-	if !strings.HasPrefix(script, `set hostList to {"`) || !strings.Contains(script, `","`) {
-		t.Fatal(script)
-	}
 	f.out = r.lines[1] + "\n"
 	h, act, e := nativeDenialsChooser(ev)
 	if h != "old.example" || act != "details" || e == nil || f.gotName != "osascript" {
@@ -312,7 +306,7 @@ func TestDenialsChooserWindows(t *testing.T) {
 		!strings.HasSuffix(msg, "Open details for first host new.example?") {
 		t.Fatalf("%q", msg)
 	}
-	if !strings.Contains(windowsDenialsScript(msg), "'DenyOut - What was blocked', 'YesNo', 'Information'") {
+	if !strings.Contains(powershellDenials, "'DenyOut - What was blocked', 'YesNo', 'Information'") {
 		t.Fatal("script")
 	}
 	f.out = "details\r\n"

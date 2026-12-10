@@ -156,20 +156,35 @@ func elevateLinux(exe string, args []string) error {
 }
 
 func elevateDarwin(exe string, args []string) error {
+	return runElevate(darwinElevateCmd(exe, args), "darwin")
+}
+
+func elevateWindows(exe string, args []string) error {
+	return runElevate(windowsElevateCmd(exe, args), "windows")
+}
+
+// The elevation scripts are constants; the command to run is passed to them as data.
+const (
+	osascriptElevate = `on run argv
+do shell script (item 2 of argv) with administrator privileges
+end run`
+	powershellElevate = `Start-Process -FilePath $env:DENYOUT_ELEVATE_EXE -ArgumentList $env:DENYOUT_ELEVATE_ARGS -Verb RunAs -Wait`
+)
+
+func darwinElevateCmd(exe string, args []string) *exec.Cmd {
 	quoted := shellQuote(exe)
 	for _, a := range args {
 		quoted += " " + shellQuote(a)
 	}
-	script := fmt.Sprintf(`do shell script %s with administrator privileges`, strconv.Quote(quoted))
-	cmd := exec.Command("osascript", "-e", script)
-	return runElevate(cmd, "darwin")
+	return exec.Command("osascript", "-e", osascriptElevate, "denyout", quoted)
 }
 
-func elevateWindows(exe string, args []string) error {
-	ps := fmt.Sprintf(`Start-Process -FilePath %s -ArgumentList %s -Verb RunAs -Wait`,
-		strconv.Quote(exe), strconv.Quote(strings.Join(args, " ")))
-	cmd := exec.Command("powershell", "-NoProfile", "-Command", ps)
-	return runElevate(cmd, "windows")
+func windowsElevateCmd(exe string, args []string) *exec.Cmd {
+	cmd := exec.Command("powershell", "-NoProfile", "-Command", powershellElevate)
+	cmd.Env = append(os.Environ(),
+		"DENYOUT_ELEVATE_EXE="+exe,
+		"DENYOUT_ELEVATE_ARGS="+strings.Join(args, " "))
+	return cmd
 }
 
 func runElevate(cmd *exec.Cmd, platform string) error {

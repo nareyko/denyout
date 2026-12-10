@@ -81,10 +81,10 @@ func parseKdialogAsk(code int) string {
 	return "deny"
 }
 
-func osascriptAskScript(text string) string {
-	return fmt.Sprintf(`set r to button returned of (display dialog %q buttons {"Keep blocked","Allow once","Always allow"} default button "Keep blocked" with title "DenyOut")
-return r`, text)
-}
+const osascriptAsk = `on run argv
+set r to button returned of (display dialog (item 2 of argv) buttons {"Keep blocked","Allow once","Always allow"} default button "Keep blocked" with title "DenyOut")
+return r
+end run`
 
 func parseOsascriptAsk(out []byte) string {
 	s := strings.TrimSpace(string(out))
@@ -97,12 +97,10 @@ func parseOsascriptAsk(out []byte) string {
 	return "deny"
 }
 
-func powershellAskScript(text string) string {
-	return fmt.Sprintf(`Add-Type -AssemblyName PresentationFramework
-$r = [System.Windows.MessageBox]::Show(%q, 'DenyOut - new site', 'YesNoCancel', 'Question')
+const powershellAsk = `Add-Type -AssemblyName PresentationFramework
+$r = [System.Windows.MessageBox]::Show($env:DENYOUT_DIALOG_TEXT, 'DenyOut - new site', 'YesNoCancel', 'Question')
 # Yes=Allow once, No=Always allow, Cancel=Keep blocked (default Cancel via focus)
-if ($r -eq 'Yes') { 'once' } elseif ($r -eq 'No') { 'always' } else { 'deny' }`, text)
-}
+if ($r -eq 'Yes') { 'once' } elseif ($r -eq 'No') { 'always' } else { 'deny' }`
 
 func parseAskPowershell(out []byte) string {
 	s := strings.TrimSpace(strings.ToLower(string(out)))
@@ -117,13 +115,13 @@ func runAskDialog(text string) string {
 	case "linux":
 		return askDialogLinux(text)
 	case "darwin":
-		out, err := dialogExec(false, "osascript", "-e", osascriptAskScript(text))
+		out, err := runOsascript(osascriptAsk, text)
 		if err != nil {
 			return "deny"
 		}
 		return parseOsascriptAsk(out)
 	case "windows":
-		out, err := dialogExec(false, "powershell", "-NoProfile", "-Command", powershellAskScript(text))
+		out, err := runPowershellDialog(powershellAsk, text, "")
 		if err != nil {
 			return "deny"
 		}
@@ -261,7 +259,7 @@ func darwinDenialLines(events []audit.Event) darwinDenialRows {
 		if urlStr != "" {
 			line = fmt.Sprintf("%s - %s - %s", host, urlStr, why)
 		}
-		// Escape quotes for AppleScript.
+		// Rows are shown without double quotes.
 		line = strings.ReplaceAll(line, `"`, `'`)
 		r.lines = append(r.lines, line)
 		r.hostByLine[line] = host
@@ -271,15 +269,14 @@ func darwinDenialLines(events []audit.Event) darwinDenialRows {
 	return r
 }
 
-func darwinDenialsScript(lines []string) string {
-	list := strings.Join(lines, `","`)
-	return fmt.Sprintf(`set hostList to {"%s"}
+const osascriptDenials = `on run argv
+set hostList to items 2 thru -1 of argv
 set chosen to choose from list hostList with prompt "Recent denials (host - URL - why). Open details?" OK button name "Details" cancel button name "Close"
 if chosen is false then
  return "CLOSE"
 end if
-return item 1 of chosen`, list)
-}
+return item 1 of chosen
+end run`
 
 func parseDarwinDenials(out []byte, r darwinDenialRows) (string, string, *audit.Event) {
 	s := strings.TrimSpace(string(out))
@@ -297,7 +294,7 @@ func denialsChooserDarwin(events []audit.Event) (string, string, *audit.Event) {
 	if len(r.lines) == 0 {
 		return "", "close", nil
 	}
-	out, err := dialogExec(false, "osascript", "-e", darwinDenialsScript(r.lines))
+	out, err := runOsascript(osascriptDenials, r.lines...)
 	if err != nil {
 		return "", "close", nil
 	}
@@ -331,13 +328,11 @@ func windowsDenialsMessage(events []audit.Event) (msg, firstHost string, firstEv
 	return b.String() + "\n\nOpen details for first host " + firstHost + "?", firstHost, firstEv
 }
 
-func windowsDenialsScript(msg string) string {
-	return fmt.Sprintf("Add-Type -AssemblyName PresentationFramework; $r = [System.Windows.MessageBox]::Show(%q, 'DenyOut - What was blocked', 'YesNo', 'Information'); if ($r -eq 'Yes') { 'details' } else { 'close' }", msg)
-}
+const powershellDenials = "Add-Type -AssemblyName PresentationFramework; $r = [System.Windows.MessageBox]::Show($env:DENYOUT_DIALOG_TEXT, 'DenyOut - What was blocked', 'YesNo', 'Information'); if ($r -eq 'Yes') { 'details' } else { 'close' }"
 
 func denialsChooserWindows(events []audit.Event) (string, string, *audit.Event, bool) {
 	msg, firstHost, firstEv := windowsDenialsMessage(events)
-	out, err := dialogExec(false, "powershell", "-NoProfile", "-Command", windowsDenialsScript(msg))
+	out, err := runPowershellDialog(powershellDenials, msg, "")
 	if err != nil {
 		return "", "close", nil, true
 	}

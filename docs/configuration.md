@@ -133,6 +133,10 @@ Everything else:
 | `DENYOUT_DEBUG_STATS` | denyout-cli proxyd | `1` prints goroutine/fd counts on SIGUSR1 (soak test) | diagnostics only |
 | `DENYOUT_TEST_NO_ELEVATE` | hostguard | tests never prompt for elevation | tests only |
 | `DENYOUT_UNINSTALL_NO_ELEVATE` | uninstall | skip elevated uninstall step | |
+| `DENYOUT_DIALOG_TEXT` | desktop | internal: dialog text handed to the system dialog script | |
+| `DENYOUT_DIALOG_TITLE` | desktop | internal: dialog title handed to the system dialog script | |
+| `DENYOUT_ELEVATE_EXE` | hostguard | internal: program the Windows elevation script starts | |
+| `DENYOUT_ELEVATE_ARGS` | hostguard | internal: arguments for that program | |
 | `DENYOUT_INSTALL_DIR` | reinstall, `install.sh` | install directory | |
 | `DENYOUT_VERIFY_SIG` | `install.sh` | `auto` / `require` / `skip` | `skip` disables cosign verification |
 | `DENYOUT_BASE_URL` | `install.sh` | release base URL (validated) | https only |

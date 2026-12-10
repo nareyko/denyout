@@ -387,10 +387,19 @@ func firstRunChoiceFromWindows(s string) string {
 	}
 }
 
+const osascriptFirstRun = `on run argv
+set r to button returned of (display dialog (item 2 of argv) buttons {"Not now","Protect AI agents","Protect computer"} default button "Not now" with title (item 3 of argv))
+return r
+end run`
+
+const powershellFirstRun = `Add-Type -AssemblyName PresentationFramework
+$r = [System.Windows.MessageBox]::Show($env:DENYOUT_DIALOG_TEXT, $env:DENYOUT_DIALOG_TITLE, 'YesNoCancel', 'Question', 'Cancel')
+$r.ToString()`
+
 func nativeFirstRunChoice() string {
 	title := "DenyOut"
 	text := firstRunChoiceText
-	switch runtime.GOOS {
+	switch dialogGOOS {
 	case "linux":
 		if zenity, err := exec.LookPath("zenity"); err == nil {
 			cmd := exec.Command(zenity, "--question",
@@ -427,9 +436,7 @@ func nativeFirstRunChoice() string {
 			return firstRunChoiceFromKdialog(code)
 		}
 	case "darwin":
-		script := fmt.Sprintf(`set r to button returned of (display dialog %q buttons {"Not now","Protect AI agents","Protect computer"} default button "Not now" with title %q)
-return r`, text, title)
-		out, err := exec.Command("osascript", "-e", script).Output()
+		out, err := runOsascript(osascriptFirstRun, text, title)
 		if err != nil {
 			return "notnow"
 		}
@@ -437,10 +444,7 @@ return r`, text, title)
 	case "windows":
 		// MessageBox has fixed buttons: Yes / No / Cancel. The text names them.
 		wtext := text + "\n\nYes = Protect computer.  No = Protect AI agents.  Cancel = Not now."
-		ps := fmt.Sprintf(`Add-Type -AssemblyName PresentationFramework
-$r = [System.Windows.MessageBox]::Show(%q, %q, 'YesNoCancel', 'Question', 'Cancel')
-$r.ToString()`, wtext, title)
-		out, err := exec.Command("powershell", "-NoProfile", "-Command", ps).Output()
+		out, err := runPowershellDialog(powershellFirstRun, wtext, title)
 		if err != nil {
 			return "notnow"
 		}
