@@ -78,14 +78,6 @@ func (a rawArgs) has(f ...string) bool {
 	return false
 }
 
-func needPort(r *Request, a rawArgs, _ int) error {
-	if err := privexec.ValidPort(a.port); err != nil {
-		return err
-	}
-	r.Port = a.port
-	return nil
-}
-
 func noArgs(*Request, rawArgs, int) error { return nil }
 
 // verbs is the complete, closed set of operations the root helper performs.

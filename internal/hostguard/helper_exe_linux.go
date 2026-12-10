@@ -3,8 +3,6 @@
 package hostguard
 
 import (
-	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -38,50 +36,4 @@ func pathChainRootOwned(path string) bool {
 		}
 		p = parent
 	}
-}
-
-// trustedHelperExe returns a path that is safe to put in a root systemd unit.
-// If exe lives somewhere a non-root user can modify, a root-owned copy is
-// installed under /usr/lib/denyout and used instead.
-func trustedHelperExe(exe string) (string, error) {
-	if real, err := filepath.EvalSymlinks(exe); err == nil {
-		exe = real
-	}
-	if pathChainRootOwned(exe) {
-		return exe, nil
-	}
-	if err := os.MkdirAll(helperTrustedDir, 0o755); err != nil {
-		return "", err
-	}
-	if err := os.Chmod(helperTrustedDir, 0o755); err != nil {
-		return "", err
-	}
-	dst := filepath.Join(helperTrustedDir, "denyout-cli")
-	tmp, err := os.CreateTemp(helperTrustedDir, ".denyout-cli-*")
-	if err != nil {
-		return "", err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-	src, err := os.Open(exe)
-	if err != nil {
-		tmp.Close()
-		return "", err
-	}
-	defer src.Close()
-	if _, err := io.Copy(tmp, src); err != nil {
-		tmp.Close()
-		return "", err
-	}
-	if err := tmp.Chmod(0o755); err != nil {
-		tmp.Close()
-		return "", err
-	}
-	if err := tmp.Close(); err != nil {
-		return "", err
-	}
-	if err := os.Rename(tmpName, dst); err != nil {
-		return "", fmt.Errorf("install trusted helper binary: %w", err)
-	}
-	return dst, nil
 }

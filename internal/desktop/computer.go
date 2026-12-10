@@ -279,10 +279,6 @@ func (a *App) stopAllKeepRestore() {
 	a.stopAll()
 }
 
-func (a *App) stopProtection() {
-	_ = a.stopProtectionErr()
-}
-
 func (a *App) stopProtectionErr() error {
 	if err := a.stopComputerOpts(false, true); err != nil {
 		return err

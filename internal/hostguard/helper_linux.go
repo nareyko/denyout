@@ -481,9 +481,6 @@ func installPolkitAction() error {
 	return os.Chmod(polkitActionPath, 0o644)
 }
 
-// servingHelper is set in the helper-serve process.
-var servingHelper bool
-
 // UninstallHelper removes the helper and everything it created: unit, CA, policy, logs
 // and the proxy's system account (must be root).
 func UninstallHelper() error {
@@ -540,7 +537,6 @@ func ServeHelper() error {
 		return err
 	}
 	defer ln.Close()
-	servingHelper = true
 	setAuditLog(NewAuditLog(helperAuditFile, auditDefaultBytes))
 	// Stale TUN/VPN state from a previous crashed helper must not linger.
 	_ = tun.GlobalRuntime().StopReal()
