@@ -37,9 +37,11 @@ type helperAPI struct {
 	status  func() (hostguard.ManagedStatus, error)
 	enable  func(uid int, changes []string) (int, error)
 	change  func(changes []string) error
-	trustCA func(path string) error
-	caCert  string // the helper's public CA certificate
-	log     string // the proxy's audit log
+	trustCA func(path string) (updated []string, err error) // browsers
+	untrust func() error                                    // browsers
+	running func(browsers []string) []string                // browsers that are open
+	caCert  string                                          // the helper's public CA certificate
+	log     string                                          // the proxy's audit log
 }
 
 func liveHelper() helperAPI {
@@ -54,6 +56,8 @@ func liveHelper() helperAPI {
 		enable:  hostguard.Enable,
 		change:  hostguard.ChangePolicy,
 		trustCA: hostguard.TrustCAForUserBrowsers,
+		untrust: hostguard.UntrustCAForUserBrowsers,
+		running: hostguard.RunningBrowsers,
 		caCert:  hostguard.ManagedCACert,
 		log:     hostguard.ManagedAuditLog,
 	}
@@ -281,10 +285,9 @@ func (a *App) useHelperCA() {
 			return
 		}
 	}
-	// Chrome/Electron use NSS, not only the system trust store.
-	if err := helper.trustCA(path); err != nil {
-		AppendDesktopLog("WARN browser CA trust (NSS): %v - Chrome may show SSL errors", err)
-	}
+	a.trustMu.Lock()
+	defer a.trustMu.Unlock()
+	a.trustBrowsersLocked(path)
 }
 
 // attachManagedProtection takes over what the helper is already doing, which may have
@@ -305,6 +308,8 @@ func (a *App) attachManagedProtection() {
 		a.useHelperCA()
 		a.markManagedLive(st.Port)
 		LogEvent("protect_attached", map[string]any{"port": st.Port})
+	} else {
+		a.untrustBrowsers() // turned off while the desktop was not running
 	}
 }
 
@@ -342,6 +347,7 @@ func (a *App) pollHelper() {
 		s := a.state
 		a.mu.Unlock()
 		_ = SaveState(s)
+		a.untrustBrowsers()
 		LogEvent("protect_off", map[string]any{"source": "outside"})
 	case st.Enabled && live && st.Port != prev.Port:
 		a.markManagedLive(st.Port)
@@ -367,6 +373,9 @@ func (a *App) startManagedWatch(ctx context.Context) {
 			a.followProxyLog(tail)
 			if n%5 == 4 {
 				a.pollHelper()
+			}
+			if n%browserTrustEverySeconds == browserTrustEverySeconds-1 {
+				a.syncBrowserTrust()
 			}
 		}
 	}()

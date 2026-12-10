@@ -76,7 +76,7 @@ func (a *App) startComputer() error {
 	}
 	a.refreshFailHelper()
 	// Chrome/Electron use NSS, not only the system trust store.
-	if err := hostguard.TrustCAForUserBrowsers(caPath); err != nil {
+	if _, err := hostguard.TrustCAForUserBrowsers(caPath); err != nil {
 		AppendDesktopLog("WARN browser CA trust (NSS): %v - Chrome may show SSL errors", err)
 	} else {
 		AppendDesktopLog("INFO browser CA trusted in user NSS DB")
@@ -240,6 +240,7 @@ func (a *App) stopComputerOpts(keepRestore, elevateRemove bool) error {
 			_ = SaveState(st2)
 			return err
 		}
+		a.untrustBrowsers()
 	}
 
 	a.mu.Lock()
@@ -466,9 +467,6 @@ func (a *App) enableComputerFromTray() error {
 		fields["always_allow"] = shown
 	}
 	LogEvent("protect_on", fields)
-	if !certutilAvailable() {
-		AppendDesktopLog("INFO hint: install libnss3-tools (certutil) for Chrome/Chromium trust")
-	}
 	if !clipboardAvailable() {
 		AppendDesktopLog("INFO hint: install wl-clipboard for Copy last error")
 	}

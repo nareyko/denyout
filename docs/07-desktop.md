@@ -16,6 +16,13 @@ Normative deploy/build for desktop.
 
 Linux Protect CA paths: `/usr/local/share/ca-certificates/denyout.crt`, `/etc/ssl/certs/denyout.pem` (NSS nickname `DenyOut CA`).
 
+Browsers read their own certificate databases, so the desktop app (running as you, never as root) adds the CA to each one it finds while Protect is on and removes it when Protect is turned off:
+
+- Chrome, Chromium, Electron: `~/.pki/nssdb`, `~/.local/share/pki/nssdb`, snap `~/snap/chromium/<rev>/`, Flatpak `~/.var/app/<id>/`
+- Firefox: each profile under `~/.mozilla/firefox`, `~/.config/mozilla/firefox`, snap `~/snap/firefox/common/` and Flatpak `~/.var/app/org.mozilla.firefox/`
+
+It checks again every 10 seconds, so a browser or profile added later is covered. `certutil` is required (`sudo apt install libnss3-tools`). A Firefox profile with a primary password is skipped and logged.
+
 ### Build denyout (GUI) locally (Linux)
 
 ```bash

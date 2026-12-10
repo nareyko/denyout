@@ -48,7 +48,9 @@ func useFakeHelper(t *testing.T, f *fakeHelper) {
 			f.st.Policy = next
 			return nil
 		},
-		trustCA: func(string) error { return nil },
+		trustCA: func(string) ([]string, error) { return nil, nil },
+		untrust: func() error { return nil },
+		running: func([]string) []string { return nil },
 		caCert:  ca,
 		log:     filepath.Join(dir, "audit.jsonl"),
 	}

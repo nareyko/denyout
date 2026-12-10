@@ -99,6 +99,10 @@ func waitUntilPreviousGone(selfPID int, budget time.Duration) {
 
 func isDenyoutDesktopOrProxyd(args string) bool {
 	parts := strings.Fields(strings.ToLower(args))
+	// `certutil ... -n DenyOut CA` has "denyout" as a word of its own.
+	if len(parts) > 0 && filepath.Base(parts[0]) == "certutil" {
+		return false
+	}
 	for i, p := range parts {
 		base := filepath.Base(p)
 		// Strip occasional argv noise (e.g. "denyout:").

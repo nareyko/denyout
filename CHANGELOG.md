@@ -22,6 +22,7 @@
 - **Changed: protection stays on without the app.** The helper runs the proxy, restores protection after a reboot, and ends temporary allows on time.
 - **Changed: the proxy log is `/var/log/denyout/audit.jsonl`.** The desktop copies it into your History.
 - New: `denyout-cli hostctl policy` shows or changes what is enforced.
+- Fixed: with Protect on, Firefox and Chromium installed as snaps (the Ubuntu default) rejected every HTTPS site. DenyOut now adds its certificate to the browser stores of snap, Flatpak and regular packages, including profiles created later, and removes it when Protect is turned off or DenyOut is uninstalled. This needs `certutil` (`sudo apt install libnss3-tools`). Restart a browser that was already open if it still shows a certificate error.
 - Fixed: after an upgrade, the app could keep reporting "Protection is degraded" although the new helper was filtering.
 - Fixed: confirmation dialogs no longer say that no password is needed right before one is asked.
 

@@ -5,11 +5,6 @@ import (
 	"runtime"
 )
 
-func certutilAvailable() bool {
-	_, err := exec.LookPath("certutil")
-	return err == nil
-}
-
 func clipboardAvailable() bool {
 	switch runtime.GOOS {
 	case "darwin", "windows":

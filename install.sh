@@ -443,6 +443,10 @@ if [ -x "${INSTALL_DIR}/denyout" ]; then
   fi
 fi
 
+if [ "$(uname -s)" = "Linux" ] && [ -x "${INSTALL_DIR}/denyout" ] && ! command -v certutil >/dev/null 2>&1; then
+  echo "denyout install: note: browsers need certutil to trust Protect. Ubuntu/Debian: sudo apt-get install -y libnss3-tools" >&2
+fi
+
 echo "denyout install: done"
 echo ""
 

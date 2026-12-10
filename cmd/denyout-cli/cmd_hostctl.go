@@ -168,6 +168,7 @@ var hostctlActions = map[string]hostctlHandler{
 	"vpn-egress-remove":        hostctlVPNRemove,
 	"fail-policy":              hostctlFailPolicy,
 	"audit-tail":               hostctlAuditTail,
+	"browser-untrust":          hostctlBrowserUntrust,
 	"helper-install":           hostctlHelperInstall,
 	"helper-serve":             hostctlHelperServe,
 	"helper-uninstall":         hostctlHelperUninstall,
@@ -190,6 +191,15 @@ func cmdHostctl(args []string) int {
 		return h(args[0], args[1:])
 	}
 	return hostctlSpecAction(args[0], args[1:])
+}
+
+// hostctlBrowserUntrust is what "sudo denyout-cli uninstall" runs as the desktop user
+// to remove the CA from that user's browsers.
+func hostctlBrowserUntrust(action string, _ []string) int {
+	if err := hostguard.UntrustCAForUserBrowsers(); err != nil {
+		return hostctlFail(action, err)
+	}
+	return 0
 }
 
 // hostctlFail prints "denyout-cli hostctl <action>: err" and returns exit 2.

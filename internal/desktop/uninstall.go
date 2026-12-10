@@ -61,6 +61,7 @@ func Uninstall(opts UninstallOptions) error {
 	fmt.Fprintln(os.Stderr, "denyout uninstall: removing browser NSS CA (if any)...")
 	if err := hostguard.UntrustCAForUserBrowsers(); err != nil {
 		fmt.Fprintf(os.Stderr, "denyout uninstall: warning: NSS untrust: %v\n", err)
+		fmt.Fprintf(os.Stderr, "  (a browser may still trust the %q certificate: remove it in the browser's certificate settings)\n", hostguard.DesktopCANickname)
 	}
 
 	fmt.Fprintln(os.Stderr, "denyout uninstall: unregistering autostart...")
