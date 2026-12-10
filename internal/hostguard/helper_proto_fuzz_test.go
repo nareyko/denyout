@@ -1,7 +1,6 @@
 package hostguard
 
 import (
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -10,8 +9,8 @@ import (
 
 // FuzzParseRequest feeds arbitrary lines (legacy + JSON) to the root-helper parser. It
 // must never panic, and any request it accepts must satisfy the invariants the root
-// code relies on: owner uid is authoritative, verb is in the closed set, CA path is
-// absolute+clean, interface and port pass validation, no control characters survive.
+// code relies on: owner uid is authoritative, verb is in the closed set, a CA
+// fingerprint is well formed, interface and port pass validation, no control characters survive.
 func FuzzParseRequest(f *testing.F) {
 	for _, s := range []string{
 		"caps 0 0 -", "apply 18443 0 -", "apply 18443 5 - allow_quic",
@@ -40,8 +39,8 @@ func FuzzParseRequest(f *testing.F) {
 		if r.Verb != strings.ToLower(r.Verb) {
 			t.Fatalf("verb not normalised: %q", r.Verb)
 		}
-		if r.CA != "" && r.CA != "-" && (!filepath.IsAbs(r.CA) || filepath.Clean(r.CA) != r.CA) {
-			t.Fatalf("unclean CA accepted: %q", r.CA)
+		if r.CASum != "" && !validCASum(r.CASum) {
+			t.Fatalf("bad CA fingerprint accepted: %q", r.CASum)
 		}
 		if r.Iface != "" {
 			if err := privexec.ValidIface(r.Iface); err != nil {
@@ -53,7 +52,7 @@ func FuzzParseRequest(f *testing.F) {
 				t.Fatalf("bad port accepted: %d", r.Port)
 			}
 		}
-		for _, s := range []string{r.CA, r.Iface} {
+		for _, s := range []string{r.CASum, r.Iface} {
 			if strings.ContainsAny(s, "\x00\n\r") {
 				t.Fatalf("control char in %q", s)
 			}

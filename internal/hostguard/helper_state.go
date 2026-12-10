@@ -70,9 +70,7 @@ func decodeHelperState(b []byte, ownerUID int) (Spec, error) {
 	if s.ProxyPort < 1 || s.ProxyPort > 65535 {
 		return Spec{}, fmt.Errorf("helper state: bad proxy port")
 	}
-	if err := validateHelperCAPath(s.CACert, ownerUID); err != nil {
-		return Spec{}, fmt.Errorf("helper state: %w", err)
-	}
+	s.CACert = "" // restoring re-applies rules only; the CA is already trusted
 	s.TunTCP, s.TunV6Guard, s.TunV6DropQUIC, s.DryRun = false, false, false, false
 	return s, nil
 }

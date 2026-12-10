@@ -73,6 +73,7 @@ type hostctlOps struct {
 	uninstallHelper  func() error
 	elevateApply     func(port int, ca string, uid int, allowQUIC bool) error
 	apply            func(spec hostguard.Spec) error
+	handOver         func(spec hostguard.Spec) error
 	elevateRemove    func(port, uid int) error
 	remove           func(spec hostguard.Spec) error
 	elevateTeardown  func(port, uid int) error
@@ -111,7 +112,8 @@ func realHostctlOps() hostctlOps {
 		elevateUninstall: hostguard.ElevateUninstallHelper,
 		uninstallHelper:  hostguard.UninstallHelper,
 		elevateApply:     hostguard.ElevateApply,
-		apply:            hostguard.Apply,
+		apply:            hostguard.ApplyAuthorized,
+		handOver:         hostguard.HandOverToHelper,
 		elevateRemove:    hostguard.ElevateRemove,
 		remove:           hostguard.Remove,
 		elevateTeardown:  hostguard.ElevateTeardown,
@@ -466,7 +468,11 @@ func hostctlApply(o hostctlSpecOpts) int {
 		return hostctlErr(err)
 	}
 	// Refresh helper unit/binary after every elevated apply (covers upgrades + first install).
-	_ = hostOps.installHelper(o.uid)
+	if hostOps.installHelper(o.uid) == nil {
+		if err := hostOps.handOver(o.spec()); err != nil {
+			return hostctlErr(err)
+		}
+	}
 	return 0
 }
 

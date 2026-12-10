@@ -11,10 +11,12 @@ const (
 	CapTUN  = "tun1"
 	CapVPN  = "vpn1"
 	CapCaps = "caps1" // helper understands the caps verb itself
+	// CapCAPin: the helper uses only the administrator-approved CA.
+	CapCAPin = "capin1"
 )
 
 // RequiredProtectCaps are the minimum tags Protect On expects after refresh.
-var RequiredProtectCaps = []string{CapQUIC, CapTUN}
+var RequiredProtectCaps = []string{CapQUIC, CapTUN, CapCAPin}
 
 // CapsReply is a parsed OK caps … line.
 type CapsReply struct {

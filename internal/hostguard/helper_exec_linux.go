@@ -18,6 +18,7 @@ type helperEffects struct {
 	stopTun       func() error
 	removeVPN     func() error
 	applyVPN      func(iface string) error
+	approvedCA    func(wantSum string) (string, error)
 	apply         func(Spec) error
 	remove        func(Spec) error
 	teardown      func(Spec) error
@@ -29,13 +30,14 @@ type helperEffects struct {
 	startTun      func(tun.StartOpts) error
 	tunSnapshot   func() (st tun.DropStats, active bool)
 	suppressT0    func(bool)
-	mitmConfig    func(caPath string) (tun.MITMConfig, error)
+	mitmConfig    func() (tun.MITMConfig, error)
 }
 
 var fx = helperEffects{
 	stopTun:       func() error { return tun.GlobalRuntime().StopReal() },
 	removeVPN:     tun.RemoveVPNEgress,
 	applyVPN:      tun.ApplyVPNEgress,
+	approvedCA:    approvedCAPath,
 	apply:         Apply,
 	remove:        Remove,
 	teardown:      Teardown,
@@ -50,7 +52,7 @@ var fx = helperEffects{
 		return rt.StatsSnapshot(), rt.IsActive()
 	},
 	suppressT0: suppressT0ForTUN,
-	mitmConfig: mitmConfigFromCA,
+	mitmConfig: mitmConfigFromApprovedCA,
 }
 
 // helperHandler executes one verb. The returned string is the full reply.
@@ -59,6 +61,10 @@ type helperHandler func(req Request, spec Spec) (string, error)
 // replyQuic1 is the cap tag reply; it lets clients detect a pre-QUIC helper
 // (plain "OK") and re-elevate once.
 const replyQuic1 = "OK quic1"
+
+// replyApply also tells clients the helper uses only the approved CA; a client that does
+// not see the tag asks for the helper to be reinstalled.
+const replyApply = replyQuic1 + " " + CapCAPin
 
 // helperHandlers maps exactly the verbs of the closed table in helper_proto.go
 // (see TestHelperHandlersMatchVerbTable). A verb without a handler is refused.
@@ -86,7 +92,7 @@ func executeHelperRequest(req Request) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("unknown verb")
 	}
-	spec := Spec{ProxyPort: req.Port, UID: req.UID, CACert: req.CA, AllowQUIC: req.AllowQUIC}
+	spec := Spec{ProxyPort: req.Port, UID: req.UID, AllowQUIC: req.AllowQUIC}
 	return h(req, spec)
 }
 
@@ -95,7 +101,7 @@ func handleCaps(Request, Spec) (string, error) {
 	if p, e := SelfExe(); e == nil {
 		exe = filepath.Base(p)
 	}
-	return FormatCapsReply(exe, CapQUIC, CapTUN, CapVPN, CapFailPolicy, CapAudit), nil
+	return FormatCapsReply(exe, CapQUIC, CapTUN, CapVPN, CapFailPolicy, CapAudit, CapCAPin), nil
 }
 
 func handleAuditTail(req Request, _ Spec) (string, error) {
@@ -103,6 +109,11 @@ func handleAuditTail(req Request, _ Spec) (string, error) {
 }
 
 func handleApply(req Request, spec Spec) (string, error) {
+	ca, err := fx.approvedCA(req.CASum)
+	if err != nil {
+		return "", err // refused before anything changes
+	}
+	spec.CACert = ca
 	_ = fx.stopTun()
 	if err := fx.apply(spec); err != nil {
 		return "", err
@@ -115,7 +126,7 @@ func handleApply(req Request, spec Spec) (string, error) {
 		fx.setFailPolicy(req.FailPolicy)
 	}
 	fx.persist(spec)
-	return replyQuic1, nil
+	return replyApply, nil
 }
 
 func handleFailPolicy(req Request, _ Spec) (string, error) {
@@ -238,10 +249,9 @@ func helperTunStart(verb string, uid int, real, mitm bool) (string, error) {
 	}
 	lastApplyMu.Lock()
 	opts.ProxyPort = lastApplySpec.ProxyPort
-	caPath := lastApplySpec.CACert
 	lastApplyMu.Unlock()
 	if opts.QUICMITM {
-		if cfg, err := fx.mitmConfig(caPath); err == nil {
+		if cfg, err := fx.mitmConfig(); err == nil {
 			opts.MITM = cfg
 		} else {
 			fmt.Fprintf(os.Stderr, "denyout tun quic mitm ca: %v (sight/drop only)\n", err)

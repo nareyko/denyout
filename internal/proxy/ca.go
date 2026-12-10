@@ -47,28 +47,38 @@ func LoadOrCreatePersistentCA(dir string) (*SessionCA, error) {
 			if err != nil {
 				return nil, err
 			}
-			tlsCert, err := tls.X509KeyPair(certPEM, keyPEM)
+			ca, err := CAFromPEM(certPEM, keyPEM)
 			if err != nil {
 				return nil, err
 			}
-			cert, err := x509.ParseCertificate(tlsCert.Certificate[0])
-			if err != nil {
-				return nil, err
-			}
-			key, ok := tlsCert.PrivateKey.(*ecdsa.PrivateKey)
-			if !ok {
-				return nil, fmt.Errorf("persistent CA key must be ECDSA")
-			}
-			return &SessionCA{
-				cert:    cert,
-				key:     key,
-				tlsCert: tlsCert,
-				dir:     dir,
-				leaves:  map[string]tls.Certificate{},
-			}, nil
+			ca.dir = dir
+			return ca, nil
 		}
 	}
 	return createCA(dir, "DenyOut Desktop CA", 825*24*time.Hour)
+}
+
+// CAFromPEM builds a signing CA from PEM data without touching the filesystem. The result
+// has no directory, so CertFile and Shred do not apply to it.
+func CAFromPEM(certPEM, keyPEM []byte) (*SessionCA, error) {
+	tlsCert, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil {
+		return nil, err
+	}
+	cert, err := x509.ParseCertificate(tlsCert.Certificate[0])
+	if err != nil {
+		return nil, err
+	}
+	key, ok := tlsCert.PrivateKey.(*ecdsa.PrivateKey)
+	if !ok {
+		return nil, fmt.Errorf("persistent CA key must be ECDSA")
+	}
+	return &SessionCA{
+		cert:    cert,
+		key:     key,
+		tlsCert: tlsCert,
+		leaves:  map[string]tls.Certificate{},
+	}, nil
 }
 
 func createCA(dir, cn string, validFor time.Duration) (*SessionCA, error) {
@@ -193,22 +203,6 @@ func (c *SessionCA) Leaf(host string) (tls.Certificate, error) {
 	c.leaves[host] = leaf
 	c.leafAt[host] = time.Now()
 	return leaf, nil
-}
-
-// LoadPersistentCA loads an existing CA from dir and never creates one. Both files must be
-// regular files (symlinks are refused). The root helper uses it: creating files in an
-// owner-chosen directory as root would follow a planted symlink.
-func LoadPersistentCA(dir string) (*SessionCA, error) {
-	for _, name := range []string{"ca.crt", "ca.key"} {
-		fi, err := os.Lstat(dir + "/" + name)
-		if err != nil {
-			return nil, err
-		}
-		if !fi.Mode().IsRegular() {
-			return nil, fmt.Errorf("%s must be a regular file", name)
-		}
-	}
-	return LoadOrCreatePersistentCA(dir) // both files exist: this only loads
 }
 
 // Shred removes CA material from disk (best-effort).

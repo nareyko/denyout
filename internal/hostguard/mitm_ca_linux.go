@@ -7,23 +7,24 @@ import (
 	"crypto/x509"
 	"fmt"
 	"os"
-	"path/filepath"
 
 	"github.com/nareyko/denyout/internal/proxy"
 	"github.com/nareyko/denyout/internal/tun"
 )
 
-// mitmConfigFromCA builds tun.MITMConfig from a DenyOut CA PEM path or CA directory.
-func mitmConfigFromCA(caPath string) (tun.MITMConfig, error) {
+// mitmConfigFromApprovedCA builds tun.MITMConfig from the root-owned copy of the approved
+// CA. It only reads; nothing is ever created here.
+func mitmConfigFromApprovedCA() (tun.MITMConfig, error) {
 	var zero tun.MITMConfig
-	if caPath == "" {
-		return zero, fmt.Errorf("empty ca path")
+	certPEM, err := os.ReadFile(approvedCACert())
+	if err != nil {
+		return zero, fmt.Errorf("approved CA: %w", err)
 	}
-	dir := caPath
-	if st, err := os.Stat(caPath); err == nil && !st.IsDir() {
-		dir = filepath.Dir(caPath)
+	keyPEM, err := os.ReadFile(approvedCAKey())
+	if err != nil {
+		return zero, fmt.Errorf("approved CA key: %w", err)
 	}
-	ca, err := proxy.LoadPersistentCA(dir)
+	ca, err := proxy.CAFromPEM(certPEM, keyPEM)
 	if err != nil {
 		return zero, err
 	}
@@ -32,9 +33,7 @@ func mitmConfigFromCA(caPath string) (tun.MITMConfig, error) {
 	if perr != nil || pool == nil {
 		pool = x509.NewCertPool()
 	}
-	if pem, err := os.ReadFile(ca.CertFile()); err == nil {
-		pool.AppendCertsFromPEM(pem)
-	}
+	pool.AppendCertsFromPEM(certPEM)
 	return tun.MITMConfig{
 		GetCertificate: func(chi *tls.ClientHelloInfo) (*tls.Certificate, error) {
 			host := chi.ServerName

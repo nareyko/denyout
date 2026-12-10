@@ -71,6 +71,7 @@ func fakeHostOps(t *testing.T) (calls *[]string, fail map[string]bool) {
 			return do("elevapply", port, ca, uid, q)
 		},
 		apply:           func(s hostguard.Spec) error { return do("apply", s.ProxyPort, s.UID, s.CACert, s.AllowQUIC) },
+		handOver:        func(s hostguard.Spec) error { return do("handover", s.ProxyPort) },
 		elevateRemove:   func(port, uid int) error { return do("elevremove", port, uid) },
 		remove:          func(s hostguard.Spec) error { return do("remove", s.ProxyPort) },
 		elevateTeardown: func(port, uid int) error { return do("elevteardown", port, uid) },
@@ -171,8 +172,9 @@ func TestHostctlSpecActions(t *testing.T) {
 	if got := run("apply", "--port", "7", "--ca", "/c", "--uid", "3", "--allow-quic"); got != "elevapply[7 /c 3 true]" {
 		t.Fatal(got)
 	}
-	// local apply refreshes the helper afterwards; fail-policy is persisted first
-	if got := run("apply", "--no-elevate", "--port", "7", "--uid", "3", "--fail-policy", "closed"); got != "fplocalclosed,apply[7 3  false],install[3]" {
+	// local apply refreshes the helper afterwards and hands the rules over to it;
+	// fail-policy is persisted first
+	if got := run("apply", "--no-elevate", "--port", "7", "--uid", "3", "--fail-policy", "closed"); got != "fplocalclosed,apply[7 3  false],install[3],handover[7]" {
 		t.Fatal(got)
 	}
 	if got := run("remove", "--port", "7", "--uid", "3"); got != "elevremove[7 3]" {

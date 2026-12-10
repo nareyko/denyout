@@ -36,8 +36,9 @@ func TestHelperStateRoundTripAndValidation(t *testing.T) {
 	if _, err := decodeHelperState(bad, 1000); err == nil {
 		t.Error("bad port accepted")
 	}
-	evil, _ := encodeHelperState(Spec{ProxyPort: 1, UID: 1000, CACert: "/etc/shadow"})
-	if _, err := decodeHelperState(evil, 1000); err == nil {
-		t.Error("CA path outside policy accepted")
+	// A CA path written by an older version is dropped on restore.
+	old, _ := encodeHelperState(Spec{ProxyPort: 1, UID: 1000, CACert: "/some/ca.crt"})
+	if s, err := decodeHelperState(old, 1000); err != nil || s.CACert != "" {
+		t.Errorf("stored CA path must be ignored: %+v %v", s, err)
 	}
 }

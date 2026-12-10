@@ -96,7 +96,12 @@ func Apply(spec Spec) error {
 		_, err := Render(spec)
 		return err
 	}
-	if err := trustStore.Install(spec.CACert); err != nil {
+	ca, cleanup, err := stageCA(spec.CACert, spec.UID)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	if err := trustStore.Install(ca); err != nil {
 		return err
 	}
 	return redirector.Apply(spec)

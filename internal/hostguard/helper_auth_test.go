@@ -1,6 +1,7 @@
 package hostguard
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -46,30 +47,61 @@ func writeCert(t *testing.T, dir string, isCA bool) string {
 	return p
 }
 
-func TestValidateHelperCAPath(t *testing.T) {
+func TestReadCACert(t *testing.T) {
 	dir := t.TempDir()
 	owner := os.Getuid()
-	if err := validateHelperCAPath(writeCert(t, dir, true), owner); err != nil {
-		t.Fatalf("valid CA rejected: %v", err)
+	good := writeCert(t, dir, true)
+	canonical, sum, err := readCACert(good, owner)
+	if err != nil || !validCASum(sum) {
+		t.Fatalf("valid CA rejected: %v %q", err, sum)
 	}
-	notCA := t.TempDir()
-	if err := validateHelperCAPath(writeCert(t, notCA, false), owner); err == nil {
+	if _, _, err := readCACert(writeCert(t, t.TempDir(), false), owner); err == nil {
 		t.Error("non-CA cert accepted")
 	}
-	junk := filepath.Join(dir, "shadow")
-	_ = os.WriteFile(junk, []byte("root:x:0:0\n"), 0o600)
-	if err := validateHelperCAPath(junk, owner); err == nil {
+	junk := filepath.Join(dir, "junk")
+	_ = os.WriteFile(junk, []byte("not a certificate\n"), 0o600)
+	if _, _, err := readCACert(junk, owner); err == nil {
 		t.Error("non-PEM file accepted")
 	}
+	big := filepath.Join(dir, "big.pem")
+	_ = os.WriteFile(big, append(append([]byte{}, canonical...), make([]byte, maxCABytes)...), 0o600)
+	if _, _, err := readCACert(big, owner); err == nil {
+		t.Error("oversized file accepted")
+	}
+	if _, _, err := readCACert(dir, owner); err == nil {
+		t.Error("directory accepted")
+	}
 	link := filepath.Join(dir, "link.pem")
-	_ = os.Symlink(filepath.Join(dir, "ca.pem"), link)
-	if err := validateHelperCAPath(link, owner); err == nil {
-		t.Error("symlink accepted")
+	if err := os.Symlink(good, link); err == nil {
+		if _, _, err := readCACert(link, owner); err == nil {
+			t.Error("symlink accepted")
+		}
 	}
-	if err := validateHelperCAPath("relative/ca.pem", owner); err == nil {
-		t.Error("relative path accepted")
+}
+
+func TestStageCAKeepsOnlyTheCertificateBlock(t *testing.T) {
+	src := writeCert(t, t.TempDir(), true)
+	first, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := validateHelperCAPath(dir+"/../"+filepath.Base(dir)+"/ca.pem", owner); err == nil {
-		t.Error("unclean path accepted")
+	other, err := os.ReadFile(writeCert(t, t.TempDir(), true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := append([]byte("leading text\n"), first...)
+	all = append(all, other...)
+	all = append(all, "trailing text\n"...)
+	if err := os.WriteFile(src, all, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	staged, cleanup, err := stageCA(src, os.Getuid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	got, err := os.ReadFile(staged)
+	if err != nil || !bytes.Equal(got, first) {
+		t.Fatalf("staged file must be exactly the first certificate: %v\n%s", err, got)
 	}
 }

@@ -40,6 +40,7 @@ func uninstallCA() error {
 	_ = os.Remove(LinuxSystemCACert)
 	privexec.Best("update-ca-certificates") // best-effort; still clear dangling hash link
 	_ = os.Remove(LinuxSystemCAHashLink)
+	forgetApprovedCA()
 	return nil
 }
 

@@ -22,6 +22,7 @@ func stubFx(t *testing.T) *[]string {
 		stopTun:       func() error { rec("stopTun"); return nil },
 		removeVPN:     func() error { rec("removeVPN"); return nil },
 		applyVPN:      func(i string) error { rec("applyVPN:" + i); return nil },
+		approvedCA:    func(string) (string, error) { rec("approvedCA"); return "/approved.crt", nil },
 		apply:         func(s Spec) error { rec("apply"); return nil },
 		remove:        func(Spec) error { rec("remove"); return nil },
 		teardown:      func(Spec) error { rec("teardown"); return nil },
@@ -33,7 +34,7 @@ func stubFx(t *testing.T) *[]string {
 		startTun:      func(tun.StartOpts) error { rec("startTun"); return nil },
 		tunSnapshot:   func() (tun.DropStats, bool) { return tun.DropStats{}, false },
 		suppressT0:    func(b bool) { rec("suppress:" + map[bool]string{true: "on", false: "off"}[b]) },
-		mitmConfig:    func(string) (tun.MITMConfig, error) { rec("mitmConfig"); return tun.MITMConfig{}, errors.New("no ca") },
+		mitmConfig:    func() (tun.MITMConfig, error) { rec("mitmConfig"); return tun.MITMConfig{}, errors.New("no ca") },
 	}
 	return &calls
 }
@@ -58,17 +59,17 @@ func TestExecuteApplySequence(t *testing.T) {
 	lastApplyMu.Unlock()
 	t.Cleanup(func() { lastApplyMu.Lock(); lastApplySpec, lastApplyOK = old, oldOK; lastApplyMu.Unlock() })
 
-	got, err := executeHelperRequest(Request{Verb: "apply", Port: 18443, UID: 1000, CA: "/x", AllowQUIC: true, FailPolicy: "closed"})
-	if err != nil || got != "OK quic1" {
+	got, err := executeHelperRequest(Request{Verb: "apply", Port: 18443, UID: 1000, AllowQUIC: true, FailPolicy: "closed"})
+	if err != nil || got != "OK quic1 capin1" {
 		t.Fatalf("got %q, %v", got, err)
 	}
-	want := "stopTun,apply,failPolicy:closed,persist"
+	want := "approvedCA,stopTun,apply,failPolicy:closed,persist"
 	if strings.Join(*calls, ",") != want {
 		t.Fatalf("calls %v want %s", *calls, want)
 	}
 	lastApplyMu.Lock()
 	defer lastApplyMu.Unlock()
-	if lastApplySpec.ProxyPort != 18443 || lastApplySpec.UID != 1000 || lastApplySpec.CACert != "/x" || !lastApplySpec.AllowQUIC || !lastApplyOK {
+	if lastApplySpec.ProxyPort != 18443 || lastApplySpec.UID != 1000 || lastApplySpec.CACert != "/approved.crt" || !lastApplySpec.AllowQUIC || !lastApplyOK {
 		t.Fatalf("spec = %+v ok=%v", lastApplySpec, lastApplyOK)
 	}
 }
@@ -82,13 +83,24 @@ func TestExecuteApplyFailureLeavesStateAlone(t *testing.T) {
 	if _, err := executeHelperRequest(Request{Verb: "apply", Port: 1}); err == nil || err.Error() != "boom" {
 		t.Fatalf("err=%v", err)
 	}
-	if strings.Join(*calls, ",") != "stopTun" {
+	if strings.Join(*calls, ",") != "approvedCA,stopTun" {
 		t.Fatalf("calls %v", *calls)
 	}
 	lastApplyMu.Lock()
 	defer lastApplyMu.Unlock()
 	if lastApplyOK {
 		t.Fatal("failed apply must not mark applied")
+	}
+}
+
+func TestExecuteApplyWithoutApprovedCAChangesNothing(t *testing.T) {
+	calls := stubFx(t)
+	fx.approvedCA = func(string) (string, error) { return "", errCANotApproved }
+	if _, err := executeHelperRequest(Request{Verb: "apply", Port: 18443, UID: 1000}); !errors.Is(err, errCANotApproved) {
+		t.Fatalf("err=%v", err)
+	}
+	if len(*calls) != 0 {
+		t.Fatalf("refused apply must have no effects: %v", *calls)
 	}
 }
 

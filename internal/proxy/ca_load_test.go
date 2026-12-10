@@ -8,36 +8,28 @@ import (
 	"github.com/nareyko/denyout/internal/proxy"
 )
 
-// The root helper loads the owner's CA; it must never create files in an owner-chosen directory.
-func TestLoadPersistentCANeverCreatesAndRefusesSymlinks(t *testing.T) {
+func TestCAFromPEM(t *testing.T) {
 	dir := t.TempDir()
-	if _, err := proxy.LoadPersistentCA(dir); err == nil {
-		t.Fatal("loaded a CA from an empty dir")
-	}
-	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
-		t.Fatalf("LoadPersistentCA created files: %v", entries)
-	}
-
-	if _, err := proxy.LoadOrCreatePersistentCA(dir); err != nil {
+	created, err := proxy.LoadOrCreatePersistentCA(dir)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := proxy.LoadPersistentCA(dir); err != nil {
-		t.Fatalf("existing CA not loaded: %v", err)
-	}
-
-	// Planted symlink in place of ca.crt: refused, and the victim file is untouched.
-	victim := filepath.Join(t.TempDir(), "victim")
-	if err := os.WriteFile(victim, []byte("keep"), 0o600); err != nil {
+	cert, err := os.ReadFile(created.CertFile())
+	if err != nil {
 		t.Fatal(err)
 	}
-	link := t.TempDir()
-	if err := os.Symlink(victim, filepath.Join(link, "ca.crt")); err != nil {
-		t.Skip("symlinks unavailable")
+	key, err := os.ReadFile(filepath.Join(dir, "ca.key"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := proxy.LoadPersistentCA(link); err == nil {
-		t.Fatal("followed a symlinked ca.crt")
+	loaded, err := proxy.CAFromPEM(cert, key)
+	if err != nil || loaded.Fingerprint() != created.Fingerprint() {
+		t.Fatalf("load: %v", err)
 	}
-	if b, _ := os.ReadFile(victim); string(b) != "keep" {
-		t.Fatalf("victim file was overwritten: %q", b)
+	if _, err := loaded.Leaf("example.test"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := proxy.CAFromPEM(cert, nil); err == nil {
+		t.Fatal("accepted a certificate without its key")
 	}
 }

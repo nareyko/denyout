@@ -18,6 +18,13 @@ func ElevateApply(proxyPort int, caCert string, uid int, allowQUIC bool) error {
 	if ElevateDisabledByEnv() {
 		return fmt.Errorf("%w: %w", ErrNeedsAdmin, ErrElevateDisabled)
 	}
+	if uid == 0 {
+		if u, err := CurrentUID(); err == nil {
+			uid = u
+		}
+	}
+	// Best effort: if it fails the helper refuses and we fall through to elevation.
+	_ = approveCAIfRoot(caCert, uid)
 	if err := HelperApply(proxyPort, caCert, uid, allowQUIC); err == nil {
 		return nil
 	}

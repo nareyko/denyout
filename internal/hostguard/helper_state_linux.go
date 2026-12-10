@@ -66,7 +66,7 @@ func reconcileHelperOnStart(ownerUID int) {
 		forgetHelperState() // rules are gone: nothing to restore
 		return
 	}
-	if err := Apply(spec); err != nil {
+	if err := redirector.Apply(spec); err != nil {
 		return
 	}
 	lastApplyMu.Lock()

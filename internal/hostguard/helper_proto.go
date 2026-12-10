@@ -16,7 +16,11 @@ import (
 // Request (so validation exists exactly once):
 //
 //	legacy: "<verb> <port> <uid> [<arg>] [flags...]"          (older app builds)
-//	JSON:   {"verb":"apply","port":18443,"ca":"/…","flags":["allow_quic"]}
+//	JSON:   {"verb":"apply","port":18443,"ca_sha256":"<hex>","flags":["allow_quic"]}
+//
+// The helper never opens a file named by a request. apply uses the administrator-approved
+// CA; the optional fingerprint (JSON "ca_sha256", legacy "ca_sha256=<hex>") says which CA
+// the client expects. The CA path argument sent by older clients is ignored.
 //
 // JSON requests get a JSON reply {"ok":bool,"reply":"…","error":"…"}; legacy requests
 // keep the legacy "OK …"/"ERR …" replies.
@@ -25,8 +29,8 @@ import (
 type Request struct {
 	Verb      string
 	Port      int
-	UID       int // always the configured owner, never client supplied
-	CA        string
+	UID       int    // always the configured owner, never client supplied
+	CASum     string // expected CA fingerprint (hex SHA-256), "" if not supplied
 	Iface     string
 	AllowQUIC bool
 	Real      bool
@@ -46,9 +50,18 @@ type verbDef struct {
 // rawArgs is the encoding-independent argument bag.
 type rawArgs struct {
 	port  int
-	arg   string // CA path or interface name, depending on verb
+	arg   string // interface name or policy, depending on verb
+	sum   string // CA fingerprint; "" = absent
 	flags map[string]bool
 	fail  string // fail_policy (JSON) / fail=<p> token (legacy); "" = absent
+}
+
+// validCASum reports whether s is a lowercase hex SHA-256.
+func validCASum(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	return strings.Trim(s, "0123456789abcdef") == ""
 }
 
 // parseFailPolicy accepts exactly "open" or "closed" (no aliases); "" means absent.
@@ -87,10 +100,10 @@ var verbs = map[string]verbDef{
 		if err := needPort(r, a, owner); err != nil {
 			return err
 		}
-		if err := validateHelperCAPath(a.arg, owner); err != nil {
-			return err
+		if a.sum != "" && !validCASum(a.sum) {
+			return fmt.Errorf("bad ca fingerprint")
 		}
-		r.CA = a.arg
+		r.CASum = a.sum
 		r.AllowQUIC = a.has("1", "true", "allow_quic")
 		p, err := parseFailPolicy(a.fail)
 		if err != nil {
@@ -168,7 +181,8 @@ func ParseRequest(line string, ownerUID int) (Request, error) {
 		var j struct {
 			Verb  string   `json:"verb"`
 			Port  int      `json:"port"`
-			CA    string   `json:"ca"`
+			CA    string   `json:"ca"` // sent by older clients; ignored
+			Sum   string   `json:"ca_sha256"`
 			Iface string   `json:"iface"`
 			Flags []string `json:"flags"`
 			Fail  string   `json:"fail_policy"`
@@ -178,10 +192,8 @@ func ParseRequest(line string, ownerUID int) (Request, error) {
 		if err := dec.Decode(&j); err != nil {
 			return Request{}, fmt.Errorf("bad request")
 		}
-		verb, raw.port, raw.arg = strings.ToLower(j.Verb), j.Port, j.CA
-		if j.Iface != "" {
-			raw.arg = j.Iface
-		}
+		verb, raw.port, raw.arg = strings.ToLower(j.Verb), j.Port, j.Iface
+		raw.sum = j.Sum
 		for _, f := range j.Flags {
 			raw.flags[strings.ToLower(f)] = true
 		}
@@ -204,6 +216,13 @@ func ParseRequest(line string, ownerUID int) (Request, error) {
 				raw.fail = strings.TrimPrefix(lp, "fail=")
 				if raw.fail == "" {
 					raw.fail = "-" // present but empty: rejected by parseFailPolicy
+				}
+				continue
+			}
+			if strings.HasPrefix(lp, "ca_sha256=") {
+				raw.sum = strings.TrimPrefix(lp, "ca_sha256=")
+				if raw.sum == "" {
+					raw.sum = "-" // present but empty: rejected
 				}
 				continue
 			}

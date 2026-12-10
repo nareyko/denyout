@@ -12,11 +12,15 @@ func TestParseRequestLegacyAndJSON(t *testing.T) {
 		want Request
 	}{
 		{"caps 0 0 -", Request{Verb: "caps", UID: owner}},
-		{"apply 18443 0 -", Request{Verb: "apply", Port: 18443, UID: owner, CA: "-"}},
-		{"apply 18443 5 - allow_quic", Request{Verb: "apply", Port: 18443, UID: owner, CA: "-", AllowQUIC: true}},
+		{"apply 18443 0 -", Request{Verb: "apply", Port: 18443, UID: owner}},
+		{"apply 18443 5 - allow_quic", Request{Verb: "apply", Port: 18443, UID: owner, AllowQUIC: true}},
 		{"tun-start 0 0 real mitm", Request{Verb: "tun-start", UID: owner, Real: true, Mitm: true}},
 		{"vpn-egress-apply 0 0 wg0", Request{Verb: "vpn-egress-apply", UID: owner, Iface: "wg0"}},
-		{`{"verb":"apply","port":443,"ca":"-","flags":["allow_quic"]}`, Request{Verb: "apply", Port: 443, UID: owner, CA: "-", AllowQUIC: true, JSON: true}},
+		{`{"verb":"apply","port":443,"ca":"-","flags":["allow_quic"]}`, Request{Verb: "apply", Port: 443, UID: owner, AllowQUIC: true, JSON: true}},
+		{"apply 18443 0 - 0 ca_sha256=" + strings.Repeat("ab", 32), Request{Verb: "apply", Port: 18443, UID: owner, CASum: strings.Repeat("ab", 32)}},
+		{`{"verb":"apply","port":443,"ca_sha256":"` + strings.Repeat("ab", 32) + `"}`, Request{Verb: "apply", Port: 443, UID: owner, CASum: strings.Repeat("ab", 32), JSON: true}},
+		// A path sent by an older client is accepted and ignored.
+		{"apply 18443 0 /some/where/ca.crt", Request{Verb: "apply", Port: 18443, UID: owner}},
 		{`{"verb":"VPN-EGRESS-APPLY","iface":"tailscale0"}`, Request{Verb: "vpn-egress-apply", UID: owner, Iface: "tailscale0", JSON: true}},
 	}
 	for _, c := range ok {
@@ -35,7 +39,9 @@ func TestParseRequestRejects(t *testing.T) {
 	bad := []string{
 		"", "caps", "nope 0 0 -", "apply 0 0 -", "apply 70000 0 -", "apply abc 0 -",
 		"vpn-egress-apply 0 0 wg0;id", "vpn-egress-apply 0 0 -", "vpn-egress-apply 0 0 $(id)",
-		"apply 18443 0 relative/ca.pem",
+		"apply 18443 0 - ca_sha256=", "apply 18443 0 - ca_sha256=abcd",
+		"apply 18443 0 - ca_sha256=" + strings.Repeat("zz", 32),
+		`{"verb":"apply","port":443,"ca_sha256":"/etc/hosts"}`,
 		`{"verb":"apply","port":443,"ca":"-","extra":1}`, // unknown field
 		`{"verb":"apply"`, `{"verb":"rm"}`, `{"verb":"vpn-egress-apply","iface":"a b"}`,
 	}

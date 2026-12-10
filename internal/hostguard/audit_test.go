@@ -103,14 +103,14 @@ func TestRequestLowers(t *testing.T) {
 
 func TestBuildAuditEventKeepsOnlyValidatedFields(t *testing.T) {
 	peer := PeerInfo{PID: 42, UID: 1000, Exe: "/usr/bin/nc", ExeClass: ExeOther, Comm: "nc"}
-	req := Request{Verb: "apply", Port: 18443, UID: 1000, CA: "/home/u/secret-ca-path.pem", AllowQUIC: true, FailPolicy: "closed", Iface: "", JSON: true}
+	req := Request{Verb: "apply", Port: 18443, UID: 1000, CASum: "secret-ca-value", AllowQUIC: true, FailPolicy: "closed", Iface: "", JSON: true}
 	ev := buildAuditEvent(t0, req, peer, AuditOK, "", false)
 	if ev.Verb != "apply" || !ev.Mutating || ev.Port != 18443 || !ev.AllowQUIC || ev.FailPolicy != "closed" || ev.Result != AuditOK {
 		t.Fatalf("%+v", ev)
 	}
 	b, _ := json.Marshal(ev)
-	if strings.Contains(string(b), "secret-ca-path") {
-		t.Fatalf("CA path leaked into the audit event: %s", b)
+	if strings.Contains(string(b), "secret-ca-value") {
+		t.Fatalf("CA fingerprint leaked into the audit event: %s", b)
 	}
 	if ev.Time != "2026-11-18T10:00:00.000000123Z" || ev.TS != t0.UnixNano() {
 		t.Fatalf("time %q ts %d", ev.Time, ev.TS)
@@ -432,7 +432,7 @@ func auditLine(t *testing.T, e AuditEvent, ts int64) string {
 
 func TestFileOnDiskHoldsNoRequestPayload(t *testing.T) {
 	l, path := newTestLog(t, 0)
-	req := Request{Verb: "apply", Port: 18443, CA: "/home/victim/TOPSECRET.pem", AllowQUIC: false, FailPolicy: "closed", JSON: true}
+	req := Request{Verb: "apply", Port: 18443, CASum: "TOPSECRET", AllowQUIC: false, FailPolicy: "closed", JSON: true}
 	l.Record(buildAuditEvent(t0, req, PeerInfo{PID: 3, UID: 1000, Exe: "/usr/bin/python3", Comm: "python3"}, AuditOK, "", false))
 	b, err := os.ReadFile(path)
 	if err != nil {

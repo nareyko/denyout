@@ -56,11 +56,8 @@ func withFakes(t *testing.T) (*platformtest.FakeRedirector[Spec], *platformtest.
 
 func TestApplyGoesThroughInterfaces(t *testing.T) {
 	fr, ft := withFakes(t)
-	cert := t.TempDir() + "/ca.pem"
-	if err := os.WriteFile(cert, []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := Apply(Spec{ProxyPort: 18080, UID: 1, CACert: cert}); err != nil {
+	cert := writeCert(t, t.TempDir(), true)
+	if err := Apply(Spec{ProxyPort: 18080, UID: testUID(), CACert: cert}); err != nil {
 		t.Fatal(err)
 	}
 	if !ft.Installed() || !fr.Status().Active {
@@ -83,7 +80,8 @@ func TestApplyGoesThroughInterfaces(t *testing.T) {
 func TestApplyCAFailureSkipsRedirect(t *testing.T) {
 	fr, ft := withFakes(t)
 	ft.Fail = platformtest.ErrFake
-	if err := Apply(Spec{ProxyPort: 18080, UID: 1, CACert: "x"}); !errors.Is(err, platformtest.ErrFake) {
+	cert := writeCert(t, t.TempDir(), true)
+	if err := Apply(Spec{ProxyPort: 18080, UID: testUID(), CACert: cert}); !errors.Is(err, platformtest.ErrFake) {
 		t.Fatalf("err=%v", err)
 	}
 	if len(fr.Calls) != 0 {
@@ -111,4 +109,13 @@ func TestTeardownStillRemovesCAWhenRedirectRemoveFails(t *testing.T) {
 	if len(ft.Calls) != 1 || ft.Calls[0] != "remove" {
 		t.Fatalf("CA remove not attempted: %v", ft.Calls)
 	}
+}
+
+// testUID is the uid owning files the test creates. Windows has no uid; any non-zero
+// value avoids the current-user lookup there.
+func testUID() int {
+	if u := os.Getuid(); u > 0 {
+		return u
+	}
+	return 1
 }

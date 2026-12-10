@@ -5,7 +5,6 @@ package hostguard
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +13,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -54,72 +54,55 @@ func helperAvailable() bool {
 }
 
 func helperCall(verb string, proxyPort int, caCert string, uid int, allowQUIC bool) error {
+	aq := "0"
+	if allowQUIC {
+		aq = "1"
+	}
+	// apply PORT UID - allow_quic(0|1): the helper takes no file path.
+	line := fmt.Sprintf("%s %d %d - %s", verb, proxyPort, uid, aq)
+	if verb == "apply" {
+		// Read with the caller's own permissions, only to name the CA by fingerprint;
+		// the helper decides whether it is the approved one.
+		data, err := os.ReadFile(caCert)
+		if err != nil {
+			return err
+		}
+		_, sum, err := parseCACert(data)
+		if err != nil {
+			return err
+		}
+		line += " ca_sha256=" + sum
+		// Older helpers ignore unknown trailing tokens, so this stays backward compatible.
+		if cfg := ConfiguredFailPolicy(); protectstate.ValidFailPolicy(string(cfg)) {
+			line += " fail=" + string(cfg)
+		}
+	}
 	c, err := net.Dial("unix", helperSockPath)
 	if err != nil {
 		return fmt.Errorf("%w: %v", ErrHelperUnavailable, err)
 	}
 	defer c.Close()
-	aq := "0"
-	if allowQUIC {
-		aq = "1"
-	}
-	// apply PORT UID CA allow_quic(0|1) — older helpers ignore the 5th field.
-	line := fmt.Sprintf("%s %d %d %s %s", verb, proxyPort, uid, caCert, aq)
-	// Older helpers ignore unknown trailing tokens, so this stays backward compatible.
-	if cfg := ConfiguredFailPolicy(); verb == "apply" && protectstate.ValidFailPolicy(string(cfg)) {
-		line += " fail=" + string(cfg)
-	}
-	jsonReq := strings.ContainsAny(caCert, " \t")
-	if jsonReq {
-		// The legacy line is split on spaces, so a path like "/home/Jane Doe/.config/…" needs the JSON form.
-		req := struct {
-			Verb  string   `json:"verb"`
-			Port  int      `json:"port"`
-			CA    string   `json:"ca"`
-			Flags []string `json:"flags,omitempty"`
-			Fail  string   `json:"fail_policy,omitempty"`
-		}{Verb: verb, Port: proxyPort, CA: caCert}
-		if allowQUIC {
-			req.Flags = []string{"allow_quic"}
-		}
-		if cfg := ConfiguredFailPolicy(); verb == "apply" && protectstate.ValidFailPolicy(string(cfg)) {
-			req.Fail = string(cfg)
-		}
-		b, _ := json.Marshal(req)
-		line = string(b)
-	}
-	line += "\n"
-	if _, err := c.Write([]byte(line)); err != nil {
+	if _, err := c.Write([]byte(line + "\n")); err != nil {
 		return err
 	}
 	resp, err := bufio.NewReader(c).ReadString('\n')
 	if err != nil {
 		return err
 	}
-	resp = strings.TrimSpace(resp)
-	if jsonReq {
-		var jr struct {
-			OK    bool   `json:"ok"`
-			Reply string `json:"reply"`
-			Error string `json:"error"`
-		}
-		if json.Unmarshal([]byte(resp), &jr) != nil {
-			return fmt.Errorf("helper %s: %s", verb, resp)
-		}
-		if !jr.OK {
-			return fmt.Errorf("helper %s: %s", verb, jr.Error)
-		}
-		resp = jr.Reply // already "OK quic1 …"
+	return checkHelperReply(verb, strings.TrimSpace(resp))
+}
+
+// checkHelperReply interprets the reply to apply/remove/teardown/uninstall-helper.
+func checkHelperReply(verb, resp string) error {
+	if !strings.HasPrefix(resp, "OK") {
+		return fmt.Errorf("helper %s: %s", verb, resp)
 	}
-	if strings.HasPrefix(resp, "OK") {
-		// apply must understand the 5th allow_quic field + UDP/443 drop.
-		// Pre-QUIC helpers reply plain "OK" and ignore the flag — force elevate refresh.
-		if verb == "apply" && !strings.Contains(resp, "quic1") {
-			return fmt.Errorf("%w: helper lacks quic1 (plain OK)", ErrHelperUnavailable)
-		}
-		return nil
+	// An outdated helper does not send the tag: report it unavailable so the caller
+	// elevates, which reinstalls it.
+	if verb == "apply" && !slices.Contains(strings.Fields(resp), CapCAPin) {
+		return fmt.Errorf("%w: helper is outdated (lacks %s)", ErrHelperUnavailable, CapCAPin)
 	}
-	return fmt.Errorf("helper %s: %s", verb, resp)
+	return nil
 }
 
 // helperFailCall sends a fail-policy / fail-status line and parses the reply.
@@ -224,7 +207,7 @@ func suppressT0ForTUN(suppress bool) {
 	if suppress {
 		s = suppressedSpec(s)
 	}
-	_ = Apply(s)
+	_ = redirector.Apply(s) // rules only: the CA does not change here
 }
 
 func helperCaps() (CapsReply, error) {
@@ -382,6 +365,8 @@ func UninstallHelper() error {
 	if os.Geteuid() != 0 {
 		return ErrNeedsAdmin
 	}
+	// First: stopping the unit may end this process when the helper uninstalls itself.
+	forgetApprovedCA()
 	privexec.Best("systemctl", "disable", "--now", helperUnitName)
 	_ = os.Remove(helperUnitPath)
 	_ = os.Remove(helperSockPath)

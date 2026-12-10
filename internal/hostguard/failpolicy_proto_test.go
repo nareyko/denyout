@@ -13,10 +13,10 @@ func TestParseRequestFailPolicy(t *testing.T) {
 		line string
 		want Request
 	}{
-		{"apply 18443 0 - 0 fail=closed", Request{Verb: "apply", Port: 18443, UID: owner, CA: "-", FailPolicy: "closed"}},
-		{"apply 18443 0 - 1 FAIL=OPEN", Request{Verb: "apply", Port: 18443, UID: owner, CA: "-", AllowQUIC: true, FailPolicy: "open"}},
-		{"apply 18443 0 -", Request{Verb: "apply", Port: 18443, UID: owner, CA: "-"}}, // legacy: no change
-		{`{"verb":"apply","port":443,"ca":"-","fail_policy":"closed"}`, Request{Verb: "apply", Port: 443, UID: owner, CA: "-", FailPolicy: "closed", JSON: true}},
+		{"apply 18443 0 - 0 fail=closed", Request{Verb: "apply", Port: 18443, UID: owner, FailPolicy: "closed"}},
+		{"apply 18443 0 - 1 FAIL=OPEN", Request{Verb: "apply", Port: 18443, UID: owner, AllowQUIC: true, FailPolicy: "open"}},
+		{"apply 18443 0 -", Request{Verb: "apply", Port: 18443, UID: owner}}, // legacy: no change
+		{`{"verb":"apply","port":443,"ca":"-","fail_policy":"closed"}`, Request{Verb: "apply", Port: 443, UID: owner, FailPolicy: "closed", JSON: true}},
 		{`{"verb":"fail-policy","fail_policy":"open"}`, Request{Verb: "fail-policy", UID: owner, FailPolicy: "open", JSON: true}},
 		{"fail-policy 0 0 closed", Request{Verb: "fail-policy", UID: owner, FailPolicy: "closed"}},
 		{"fail-status 0 0 -", Request{Verb: "fail-status", UID: owner}},
