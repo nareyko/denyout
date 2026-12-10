@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.20 - Security release: Linux root helper (unreleased)
+
+**Security release. All Linux users of "Protect this computer" must upgrade and reinstall the root helper.** Affects v0.4.0 to v0.4.19. Upgrading the binary is not enough: the old helper keeps running until it is reinstalled.
+
+- **Desktop:** upgrade, then turn Protect on again. DenyOut asks for your password once and reinstalls the helper.
+- **Server:** upgrade and start your proxy again (the installer stops it). Then run these as the user who owns Protect (not from a root shell), with your proxy port and the `ca.crt` from your CA directory (default `~/.config/denyout/ca`):
+
+  ```sh
+  sudo "$(command -v denyout-cli)" hostctl helper-install --uid "$(id -u)"
+  sudo "$(command -v denyout-cli)" hostctl apply --port PORT --ca "$HOME/.config/denyout/ca/ca.crt" --uid "$(id -u)"
+  ```
+
+- **Check:** `denyout-cli hostctl caps` lists `capin1` when the new helper is running.
+- **Security: fixed privilege issues in the Linux root helper and its installation.**
+- **Changed: the helper uses only a CA that was approved with an administrator password.** A new or replaced DenyOut CA needs one password prompt on the next Protect On.
+
 ## 0.4.19 - Scanner and port 80 hardening (2026-12-09)
 
 - **Security: the body scanner no longer skips bodies by `Content-Type`.** A secret sent as `image/png`, `application/zip` and similar types was not scanned. Every request body is scanned now (first `body_scan_max_bytes`, as before).
