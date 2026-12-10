@@ -106,7 +106,7 @@ func (a *App) sweepTimedRules() {
 	}
 	// Clear pause only after a successful resume. Failed password/admin must not
 	// look like a deliberate Off (Home/Settings would drop the Paused label).
-	if err := a.enableComputerFromTray(); err != nil {
+	if err := a.enableComputer(false); err != nil {
 		// Do not invent a new 1h pause the user never picked. Clear the expired
 		// schedule so Home shows Off + Turn on (not a fake "Paused until…").
 		a.clearProtectPause()

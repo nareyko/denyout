@@ -18,6 +18,8 @@ type fakeHelper struct {
 	st      hostguard.ManagedStatus
 	approve bool
 	changes [][]string
+
+	certutilAsked int // enables that were to install certutil
 }
 
 func useFakeHelper(t *testing.T, f *fakeHelper) {
@@ -47,6 +49,11 @@ func useFakeHelper(t *testing.T, f *fakeHelper) {
 			}
 			f.st.Policy = next
 			return nil
+		},
+		enableWithCertutil: func(int, []string) (int, error) {
+			f.certutilAsked++
+			f.st.Enabled, f.st.Port = true, 18443
+			return 18443, nil
 		},
 		trustCA: func(string) ([]string, error) { return nil, nil },
 		untrust: func() error { return nil },

@@ -340,9 +340,11 @@ export function Settings({
  }
 
  const intentAgents = (snap.policy_profile || "").toLowerCase() === "agent";
- const agentsConfirmBody = snap.helper_ok
+ const agentsConfirmBody =
+ (snap.certutil_note ? snap.certutil_note + "\n\n" : "") +
+ (snap.helper_ok && !snap.certutil_note
  ? "DenyOut will set system network rules. Everyday browsing stays unprotected.\n\nYour system should not ask for a password (helper already installed).\n\nContinue?"
- : "Your system may ask for a password so DenyOut can set network rules. Everyday browsing stays unprotected. Continue?";
+ : "Your system may ask for a password so DenyOut can set network rules. Everyday browsing stays unprotected. Continue?");
  const protectLive =
  (snap.mode === "safe" || snap.mode === "agents" || snap.mode === "session") &&
  !snap.problems_alert;

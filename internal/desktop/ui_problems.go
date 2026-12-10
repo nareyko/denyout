@@ -39,6 +39,7 @@ func (a *App) GetProblems() ProblemsView {
 		CAPresent:           caErr == nil,
 		ClipboardOK:         clipboardAvailable(),
 		HelperOK:            helperOK,
+		CertutilNote:        certutilNote(helperOK),
 		ProtectionOn:        protectionOn,
 		Unhealthy:           unhealthy,
 		ThreatListsWarn:     a.threatNeedsAttentionLocked(),

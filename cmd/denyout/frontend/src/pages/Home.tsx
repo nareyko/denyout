@@ -138,7 +138,8 @@ export function Home({
    ? "Switch to Protect computer?"
    : snap?.protect_confirm_title || "Turn on Protect computer?";
  const turnOnBody = turnOnAgents
- ? (snap?.helper_ok
+ ? (snap?.certutil_note ? snap.certutil_note + "\n\n" : "") +
+   (snap?.helper_ok && !snap.certutil_note
      ? "DenyOut will set system network rules. Everyday browsing stays unprotected.\n\nYour system should not ask for a password (helper already installed).\n\nContinue?"
      : "Your system may ask for a password so DenyOut can set network rules. Everyday browsing stays unprotected. Continue?")
  : snap?.protect_confirm_body ||

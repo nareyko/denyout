@@ -21,7 +21,7 @@ Browsers read their own certificate databases, so the desktop app (running as yo
 - Chrome, Chromium, Electron: `~/.pki/nssdb`, `~/.local/share/pki/nssdb`, snap `~/snap/chromium/<rev>/`, Flatpak `~/.var/app/<id>/`
 - Firefox: each profile under `~/.mozilla/firefox`, `~/.config/mozilla/firefox`, snap `~/snap/firefox/common/` and Flatpak `~/.var/app/org.mozilla.firefox/`
 
-It checks again every 10 seconds, so a browser or profile added later is covered. `certutil` is required (`sudo apt install libnss3-tools`). A Firefox profile with a primary password is skipped and logged.
+It checks again every 10 seconds, so a browser or profile added later is covered. `certutil` is required. If it is missing, `install.sh` offers to install it (in a terminal; unattended installs only print the command), and turning Protect on installs it under the same administrator authorisation, after saying so in the confirmation. The package is `libnss3-tools` (apt), `nss-tools` (dnf), `nss` (pacman) or `mozilla-nss-tools` (zypper). If installing fails, Protect still turns on and DenyOut shows a notification. A Firefox profile with a primary password is skipped and logged.
 
 ### Build denyout (GUI) locally (Linux)
 

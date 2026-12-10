@@ -17,6 +17,24 @@ import (
 // protection is on gets the certificate.
 const browserTrustEverySeconds = 10
 
+// certutilPackageNeeded is replaced in tests.
+var certutilPackageNeeded = hostguard.CertutilPackageNeeded
+
+// certutilNote is what a confirmation dialog says before Protect is turned on while
+// certutil is missing. It is empty when there is nothing to install.
+func certutilNote(helperOK bool) string {
+	pkg := certutilPackageNeeded()
+	if pkg == "" {
+		return ""
+	}
+	password := "with the same administrator password"
+	if helperOK {
+		password = "and your system asks for an administrator password to do it"
+	}
+	return "Browsers need one more system package, " + pkg + ". DenyOut installs it " + password +
+		". If that does not work, protection still turns on, but browsers show certificate errors until the package is installed."
+}
+
 // trustBrowsersLocked adds the CA at certPath to the user's browsers. Hold a.trustMu.
 func (a *App) trustBrowsersLocked(certPath string) {
 	updated, err := helper.trustCA(certPath)
@@ -24,8 +42,7 @@ func (a *App) trustBrowsersLocked(certPath string) {
 	switch {
 	case errors.Is(err, hostguard.ErrNoCertutil):
 		msg = err.Error()
-		if !a.certutilNoted {
-			a.certutilNoted = true
+		if a.certutilNoted.CompareAndSwap(false, true) {
 			notify.Emit(notify.KindProtectFailed, "DenyOut", "Browsers will show certificate errors until libnss3-tools is installed. Run: sudo apt install libnss3-tools")
 		}
 	case err != nil:

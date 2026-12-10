@@ -36,12 +36,14 @@ type helperAPI struct {
 	managed func() bool
 	status  func() (hostguard.ManagedStatus, error)
 	enable  func(uid int, changes []string) (int, error)
-	change  func(changes []string) error
-	trustCA func(path string) (updated []string, err error) // browsers
-	untrust func() error                                    // browsers
-	running func(browsers []string) []string                // browsers that are open
-	caCert  string                                          // the helper's public CA certificate
-	log     string                                          // the proxy's audit log
+	// enableWithCertutil is enable that installs certutil under the same authorisation.
+	enableWithCertutil func(uid int, changes []string) (int, error)
+	change             func(changes []string) error
+	trustCA            func(path string) (updated []string, err error) // browsers
+	untrust            func() error                                    // browsers
+	running            func(browsers []string) []string                // browsers that are open
+	caCert             string                                          // the helper's public CA certificate
+	log                string                                          // the proxy's audit log
 }
 
 func liveHelper() helperAPI {
@@ -53,13 +55,14 @@ func liveHelper() helperAPI {
 			}
 			return hostguard.HelperStatus()
 		},
-		enable:  hostguard.Enable,
-		change:  hostguard.ChangePolicy,
-		trustCA: hostguard.TrustCAForUserBrowsers,
-		untrust: hostguard.UntrustCAForUserBrowsers,
-		running: hostguard.RunningBrowsers,
-		caCert:  hostguard.ManagedCACert,
-		log:     hostguard.ManagedAuditLog,
+		enable:             hostguard.Enable,
+		enableWithCertutil: hostguard.EnableInstallingCertutil,
+		change:             hostguard.ChangePolicy,
+		trustCA:            hostguard.TrustCAForUserBrowsers,
+		untrust:            hostguard.UntrustCAForUserBrowsers,
+		running:            hostguard.RunningBrowsers,
+		caCert:             hostguard.ManagedCACert,
+		log:                hostguard.ManagedAuditLog,
 	}
 }
 
@@ -189,6 +192,11 @@ func (a *App) startComputerManaged() error {
 	}
 	a.status = "Starting..."
 	st := a.state
+	enable := helper.enable
+	if a.offerCertutil && certutilPackageNeeded() != "" {
+		enable = helper.enableWithCertutil
+		a.offerCertutil = false
+	}
 	a.mu.Unlock()
 	uid, _ := hostguard.CurrentUID()
 
@@ -211,7 +219,7 @@ func (a *App) startComputerManaged() error {
 	} else if !hostguard.ElevateDisabledByEnv() {
 		changes = a.importChanges(a.desiredPolicy(hostguard.DefaultPolicy(), st))
 	}
-	port, err := helper.enable(uid, changes)
+	port, err := enable(uid, changes)
 	if err != nil {
 		return a.protectStartFailed(err)
 	}

@@ -59,6 +59,7 @@ type UISnapshot struct {
 	YourSetupShown      bool            `json:"your_setup_shown"`
 	SetupDone           bool            `json:"setup_done"`
 	HelperOK            bool            `json:"helper_ok"`
+	CertutilNote        string          `json:"certutil_note,omitempty"` // shown before turning Protect on
 	ProtectConfirmTitle string          `json:"protect_confirm_title,omitempty"`
 	ProtectConfirmBody  string          `json:"protect_confirm_body,omitempty"`
 	NewDenials          int             `json:"new_denials"`
@@ -141,6 +142,7 @@ type ProblemsView struct {
 	PolicyProfile       string      `json:"policy_profile"`
 	ProtectConfirmTitle string      `json:"protect_confirm_title,omitempty"`
 	ProtectConfirmBody  string      `json:"protect_confirm_body,omitempty"`
+	CertutilNote        string      `json:"certutil_note,omitempty"`
 	ProtectPausedUntil  string      `json:"protect_paused_until,omitempty"`
 	ProtectPauseLast    string      `json:"protect_pause_last,omitempty"`
 	AgentsRunning       int         `json:"agents_running,omitempty"`

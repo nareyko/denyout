@@ -325,17 +325,23 @@ func (a *App) completeSetupSideEffects() {
 // ProtectConfirmText is the DenyOut confirm before Off→On (D5/D12).
 func ProtectConfirmText(helperOK bool) (title, body string) {
 	title = "Turn on Protect computer?"
+	note := certutilNote(helperOK)
+	if note != "" {
+		note += "\n\n"
+	}
 	if helperOK {
-		body = "DenyOut will set system network rules.\n\n" +
-			"The helper is already installed. Your system asks for a password only if this makes protection less strict.\n\n" +
-			"Continue?"
+		password := "The helper is already installed. Your system asks for a password only if this makes protection less strict.\n\n"
+		if note != "" {
+			password = "The helper is already installed.\n\n"
+		}
+		body = "DenyOut will set system network rules.\n\n" + password + note + "Continue?"
 		return title, body
 	}
 	body = "Your system will ask for a password so DenyOut can set network rules " +
 		"and a local certificate.\n\n" +
 		"If install succeeds, DenyOut can restore protection after restart without asking again " +
 		"on platforms that support the helper. Until then, each turn-on may ask for a password.\n\n" +
-		"Continue?"
+		note + "Continue?"
 	return title, body
 }
 
@@ -399,6 +405,9 @@ $r.ToString()`
 func nativeFirstRunChoice() string {
 	title := "DenyOut"
 	text := firstRunChoiceText
+	if note := certutilNote(false); note != "" {
+		text += "\n\nFor Protect computer: " + note
+	}
 	switch dialogGOOS {
 	case "linux":
 		if zenity, err := exec.LookPath("zenity"); err == nil {

@@ -443,10 +443,6 @@ if [ -x "${INSTALL_DIR}/denyout" ]; then
   fi
 fi
 
-if [ "$(uname -s)" = "Linux" ] && [ -x "${INSTALL_DIR}/denyout" ] && ! command -v certutil >/dev/null 2>&1; then
-  echo "denyout install: note: browsers need certutil to trust Protect. Ubuntu/Debian: sudo apt-get install -y libnss3-tools" >&2
-fi
-
 echo "denyout install: done"
 echo ""
 
@@ -585,6 +581,43 @@ if [ "$MODE" = "server" ]; then
   echo ""
   exit 0
 fi
+
+# Browsers keep their own certificate stores, and Protect needs certutil to add its
+# certificate to them. Ask in a terminal (default yes); otherwise only say how.
+offer_certutil() {
+  [ "$(uname -s)" = "Linux" ] || return 0
+  command -v certutil >/dev/null 2>&1 && return 0
+  if [ -x /usr/bin/apt-get ]; then
+    pkg=libnss3-tools; install_cmd="/usr/bin/apt-get install -y $pkg"
+  elif [ -x /usr/bin/dnf ]; then
+    pkg=nss-tools; install_cmd="/usr/bin/dnf install -y $pkg"
+  elif [ -x /usr/bin/pacman ]; then
+    pkg=nss; install_cmd="/usr/bin/pacman -S --noconfirm --needed $pkg"
+  elif [ -x /usr/bin/zypper ]; then
+    pkg=mozilla-nss-tools; install_cmd="/usr/bin/zypper --non-interactive install $pkg"
+  else
+    echo "denyout install: note: browsers need certutil to trust Protect. Install your distribution's NSS tools package." >&2
+    return 0
+  fi
+  as_root=""
+  [ "$(id -u)" = 0 ] || as_root=sudo
+  # /dev/tty, not stdin: under curl|sh stdin is this script.
+  if [ -t 1 ] && (: </dev/tty) 2>/dev/null && { [ -z "$as_root" ] || command -v sudo >/dev/null 2>&1; }; then
+    printf 'Browsers need the package %s to trust Protect. Install it now? [Y/n] ' "$pkg" >/dev/tty
+    IFS= read -r ans </dev/tty || ans=n
+    case "$ans" in
+      ''|[Yy]|[Yy][Ee][Ss])
+        # shellcheck disable=SC2086 # fixed words above
+        if $as_root $install_cmd </dev/tty; then
+          return 0
+        fi
+        echo "denyout install: could not install $pkg." >&2
+        ;;
+    esac
+  fi
+  echo "denyout install: note: browsers need certutil to trust Protect: sudo $install_cmd" >&2
+}
+offer_certutil
 
 echo ""
 echo "Desktop install — no password yet. Opening DenyOut to choose protection…"

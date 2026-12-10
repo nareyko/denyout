@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nareyko/denyout/internal/hostguard"
@@ -94,7 +95,8 @@ type App struct {
 	managedSeen        *hostguard.ManagedStatus // helper's last report; guarded by managedMu
 	trustMu            sync.Mutex               // one browser trust change at a time (browser_trust.go)
 	trustErr           string                   // last logged browser trust failure; guarded by trustMu
-	certutilNoted      bool                     // user was told certutil is missing; guarded by trustMu
+	certutilNoted      atomic.Bool              // user was told certutil is missing
+	offerCertutil      bool                     // next enable may install certutil; guarded by mu
 }
 
 func applyNotifyPrefs(st State) {

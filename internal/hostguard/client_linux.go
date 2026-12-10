@@ -20,10 +20,24 @@ func HelperStatus() (ManagedStatus, error) { return helperStatus() }
 // Enable turns Protect on and returns the proxy port. It asks for administrator rights
 // only when the helper is missing or outdated, or when changes weaken the policy.
 func Enable(uid int, changes []string) (int, error) {
+	return enable(uid, changes, false)
+}
+
+// EnableInstallingCertutil is Enable that also installs certutil when it is missing,
+// under the same administrator authorisation. When nothing else needs one, this asks
+// for it. Protect turns on even if the installation fails or is refused.
+func EnableInstallingCertutil(uid int, changes []string) (int, error) {
+	return enable(uid, changes, CertutilPackageNeeded() != "")
+}
+
+func enable(uid int, changes []string, withCertutil bool) (int, error) {
 	if ElevateDisabledByEnv() {
 		return 0, fmt.Errorf("%w: %w", ErrNeedsAdmin, ErrElevateDisabled)
 	}
 	if os.Geteuid() == 0 {
+		if withCertutil {
+			warnCertutil(InstallCertutil())
+		}
 		return enableAsRoot(uid, changes)
 	}
 	_, err := helperStatus()
@@ -33,6 +47,10 @@ func Enable(uid int, changes []string) (int, error) {
 			if err := ChangePolicy(changes); err != nil {
 				return 0, err
 			}
+		}
+		if withCertutil {
+			// Before turning on, so the package manager is not filtered.
+			warnCertutil(elevateInstallCertutil())
 		}
 		return helperEnable()
 	case !errors.Is(err, ErrHelperUnavailable):
@@ -46,10 +64,28 @@ func Enable(uid int, changes []string) (int, error) {
 	for _, c := range changes {
 		args = append(args, "--set", c)
 	}
+	if withCertutil {
+		args = append(args, "--install-certutil")
+	}
 	if err := elevate(exe, args); err != nil {
 		return 0, err
 	}
 	return helperEnable()
+}
+
+// elevateInstallCertutil asks for administrator rights to install certutil.
+func elevateInstallCertutil() error {
+	exe, err := elevationExe()
+	if err != nil {
+		return err
+	}
+	return elevate(exe, []string{"hostctl", "install-certutil", "--no-elevate"})
+}
+
+func warnCertutil(err error) {
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "denyout: certutil was not installed: %v\n", err)
+	}
 }
 
 // ApplyAuthorized is `hostctl apply` run with administrator rights: it installs or

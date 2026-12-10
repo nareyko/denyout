@@ -414,7 +414,14 @@ func (a *App) allowHostAlways(host string) error {
 	return a.persistAlwaysHostFrom(host, "ui")
 }
 
+// enableComputerFromTray turns Protect on because the user asked for it.
 func (a *App) enableComputerFromTray() error {
+	return a.enableComputer(true)
+}
+
+// enableComputer turns Protect on. byUser allows installing certutil, which may show a
+// password prompt that the user was told about in the confirmation dialog.
+func (a *App) enableComputer(byUser bool) error {
 	if a.currentMode() == ModeComputer {
 		// Already live: "Try again" must restart when unhealthy (CA missing, status error),
 		// not silently succeed while chrome stays Needs attention.
@@ -430,6 +437,10 @@ func (a *App) enableComputerFromTray() error {
 	a.stopSession()
 	a.mu.Lock()
 	a.state.ComputerAvailable = true // user explicitly retries
+	a.offerCertutil = byUser
+	if byUser {
+		a.certutilNoted.Store(false) // say again if it is still missing afterwards
+	}
 	st := a.state
 	a.mu.Unlock()
 	_ = SaveState(st)

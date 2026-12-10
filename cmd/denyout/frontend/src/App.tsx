@@ -1602,6 +1602,7 @@ export default function App() {
  : "It installs a small helper that sets network rules. Your system asks for your password."}
  </li>
  <li>It creates a DenyOut certificate and trusts it, so secure sites can be checked.</li>
+ {snap?.certutil_note ? <li>{snap.certutil_note}</li> : null}
  <li>Both stay on this computer. Nothing is sent anywhere.</li>
  </ul>
  <div className="row-actions">

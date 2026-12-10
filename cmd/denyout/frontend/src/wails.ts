@@ -134,6 +134,7 @@ export type UISnapshot = {
  helper_ok?: boolean;
  protect_confirm_title?: string;
  protect_confirm_body?: string;
+ certutil_note?: string;
  new_denials: number;
  audit_path: string;
  log_dir: string;
@@ -236,6 +237,7 @@ export type ProblemsView = {
   policy_profile?: string;
   protect_confirm_title?: string;
   protect_confirm_body?: string;
+  certutil_note?: string;
   protect_paused_until?: string;
   protect_pause_last?: string;
   agents_running?: number;

@@ -187,9 +187,10 @@ export function Problems({
       ? p.protect_confirm_body ||
         "Your system may ask for a password so DenyOut can set network rules. Continue?"
       : intentAgents
-        ? p.helper_ok
+        ? (p.certutil_note ? p.certutil_note + "\n\n" : "") +
+          (p.helper_ok && !p.certutil_note
           ? "DenyOut will set system network rules. Everyday browsing stays unprotected.\n\nYour system should not ask for a password (helper already installed).\n\nContinue?"
-          : "Your system may ask for a password so DenyOut can set network rules. Everyday browsing stays unprotected. Continue?"
+          : "Your system may ask for a password so DenyOut can set network rules. Everyday browsing stays unprotected. Continue?")
         : p.protect_confirm_body ||
           "Your system may ask for a password so DenyOut can set network rules. Continue?";
 

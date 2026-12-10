@@ -83,6 +83,7 @@ type hostctlOps struct {
 	uninstallHelper  func() error
 	managed          func() bool // Linux: the helper runs the proxy and owns the policy
 	enable           func(uid int, changes []string) (int, error)
+	installCertutil  func() error
 	policyStatus     func() (hostguard.ManagedStatus, error)
 	policyChange     func(changes []string) error
 	policySend       func(changes []string) error
@@ -128,6 +129,7 @@ func realHostctlOps() hostctlOps {
 		elevateApply:     hostguard.ElevateApply,
 		managed:          hostguard.Managed,
 		enable:           hostguard.Enable,
+		installCertutil:  hostguard.InstallCertutil,
 		policyStatus:     hostguard.HelperStatus,
 		policyChange:     hostguard.ChangePolicy,
 		policySend:       hostguard.HelperChangePolicy,
@@ -169,6 +171,7 @@ var hostctlActions = map[string]hostctlHandler{
 	"fail-policy":              hostctlFailPolicy,
 	"audit-tail":               hostctlAuditTail,
 	"browser-untrust":          hostctlBrowserUntrust,
+	"install-certutil":         hostctlInstallCertutil,
 	"helper-install":           hostctlHelperInstall,
 	"helper-serve":             hostctlHelperServe,
 	"helper-uninstall":         hostctlHelperUninstall,
@@ -197,6 +200,15 @@ func cmdHostctl(args []string) int {
 // to remove the CA from that user's browsers.
 func hostctlBrowserUntrust(action string, _ []string) int {
 	if err := hostguard.UntrustCAForUserBrowsers(); err != nil {
+		return hostctlFail(action, err)
+	}
+	return 0
+}
+
+// hostctlInstallCertutil is what the desktop runs with administrator rights when
+// protection can turn on without them but certutil is missing. It takes no input.
+func hostctlInstallCertutil(action string, _ []string) int {
+	if err := hostOps.installCertutil(); err != nil {
 		return hostctlFail(action, err)
 	}
 	return 0
@@ -427,6 +439,7 @@ type hostctlSpecOpts struct {
 	failPolicy string
 	tunPreview bool
 	sets       []string // --set policy changes (Linux)
+	certutil   bool     // also install certutil (Linux)
 }
 
 func (o hostctlSpecOpts) spec() hostguard.Spec {
@@ -449,6 +462,8 @@ func parseHostctlSpecArgs(rest []string) (hostctlSpecOpts, *cliExit) {
 			"--no-elevate": func() { o.noElevate = true },
 			"--allow-quic": func() { o.allowQUIC = true },
 			"--tun":        func() { o.tunPreview = true },
+			// Set by the desktop; the package installed is fixed.
+			"--install-certutil": func() { o.certutil = true },
 		},
 		unknown: "unknown flag %q",
 	}
@@ -523,6 +538,13 @@ func hostctlApplyManaged(o hostctlSpecOpts) int {
 	}
 	var err error
 	if o.noElevate {
+		if o.certutil {
+			// Before turning on, so the package manager is not filtered. A failure
+			// must not keep protection off; the desktop tells the user.
+			if err := hostOps.installCertutil(); err != nil {
+				fmt.Fprintf(os.Stderr, "denyout-cli hostctl apply: certutil was not installed: %v\n", err)
+			}
+		}
 		err = hostOps.apply(o.spec(), o.applyChanges())
 	} else {
 		_, err = hostOps.enable(o.uid, o.applyChanges())

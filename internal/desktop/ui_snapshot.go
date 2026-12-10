@@ -210,6 +210,7 @@ func (a *App) GetUISnapshot() UISnapshot {
 		}
 	}
 	snap.ProtectConfirmTitle, snap.ProtectConfirmBody = ProtectConfirmText(snap.HelperOK)
+	snap.CertutilNote = certutilNote(snap.HelperOK)
 	if newer, ver, url, notes := updateTipLocked(a); newer {
 		snap.UpdateAvailable = true
 		snap.UpdateVersion = ver

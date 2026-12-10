@@ -35,6 +35,9 @@ func TestMain(m *testing.M) {
 	}
 	_ = os.Setenv("PATH", stub+string(os.PathListSeparator)+os.Getenv("PATH"))
 
+	// Dialog texts must not depend on what is installed where the tests run.
+	certutilPackageNeeded = func() string { return "" }
+
 	code := m.Run()
 	notify.CloseAll()
 	if n := countDenyOutNotifySend(); n > 0 {

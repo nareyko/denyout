@@ -12,6 +12,9 @@ func HelperStatus() (ManagedStatus, error) { return ManagedStatus{}, ErrHelperUn
 // Enable is Linux-only.
 func Enable(int, []string) (int, error) { return 0, ErrUnsupported }
 
+// EnableInstallingCertutil is Linux-only.
+func EnableInstallingCertutil(int, []string) (int, error) { return 0, ErrUnsupported }
+
 // ChangePolicy is Linux-only.
 func ChangePolicy([]string) error { return ErrUnsupported }
 

@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/nareyko/denyout/internal/hostguard"
@@ -63,7 +64,7 @@ func TestBrowserTrustWithoutCertutilNotifiesOnce(t *testing.T) {
 	a := newManagedApp(t)
 	a.useHelperCA()
 	a.useHelperCA()
-	if !a.certutilNoted || a.trustErr == "" {
+	if !a.certutilNoted.Load() || a.trustErr == "" {
 		t.Fatal("missing certutil was not recorded")
 	}
 	helper.trustCA = func(string) ([]string, error) { return []string{"Firefox"}, nil }
@@ -76,5 +77,54 @@ func TestBrowserTrustWithoutCertutilNotifiesOnce(t *testing.T) {
 func TestStopPreviousInstancesSparesCertutil(t *testing.T) {
 	if isDenyoutDesktopOrProxyd("/usr/bin/certutil -d sql:/home/u/.pki/nssdb -A -t C,, -n DenyOut CA -i ca.crt") {
 		t.Fatal("certutil would be killed")
+	}
+}
+
+func missingCertutil(t *testing.T) {
+	t.Helper()
+	old := certutilPackageNeeded
+	t.Cleanup(func() { certutilPackageNeeded = old })
+	certutilPackageNeeded = func() string { return "libnss3-tools" }
+}
+
+// Turning Protect on installs certutil only when the user asked for it, not when a
+// pause ends by itself.
+func TestCertutilInstalledOnlyWhenUserTurnsProtectOn(t *testing.T) {
+	missingCertutil(t)
+	f := &fakeHelper{st: hostguard.ManagedStatus{Policy: hostguard.DefaultPolicy()}}
+	useFakeHelper(t, f)
+
+	if err := newManagedApp(t).enableComputer(false); err != nil {
+		t.Fatal(err)
+	}
+	if f.certutilAsked != 0 {
+		t.Fatal("asked for a password on an automatic resume")
+	}
+	f.st.Enabled = false
+	if err := newManagedApp(t).enableComputerFromTray(); err != nil {
+		t.Fatal(err)
+	}
+	if f.certutilAsked != 1 {
+		t.Fatalf("asked %d times", f.certutilAsked)
+	}
+}
+
+func TestDialogsSayCertutilWillBeInstalled(t *testing.T) {
+	for _, helperOK := range []bool{false, true} {
+		if _, body := ProtectConfirmText(helperOK); strings.Contains(body, "libnss3-tools") {
+			t.Fatal("mentioned although nothing is missing")
+		}
+	}
+	missingCertutil(t)
+	for _, helperOK := range []bool{false, true} {
+		_, body := ProtectConfirmText(helperOK)
+		for _, want := range []string{"libnss3-tools", "administrator password", "Continue?"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("helperOK=%v: %q missing in %q", helperOK, want, body)
+			}
+		}
+		if strings.Contains(body, "only if this makes protection less strict") {
+			t.Error("contradicts the password prompt for the package")
+		}
 	}
 }
