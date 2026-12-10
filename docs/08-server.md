@@ -83,7 +83,7 @@ Compose **without** extra firewall is weaker (agent could ignore proxy). Documen
 
 ## 5. systemd (VM)
 
-**Protect this computer on a Linux server.** `sudo denyout-cli hostctl apply --uid "$(id -u)" --no-elevate`, run once as the user to protect, installs the `denyout-hostguard` service. It runs the filtering proxy as the `denyout-proxy` user and turns protection on. Change the policy with `denyout-cli hostctl policy` (loosening needs `sudo`), see what is enforced with `denyout-cli hostctl policy show`, and turn it off with `sudo denyout-cli hostctl remove --no-elevate --uid "$(id -u)"`. The proxy log is `/var/log/denyout/audit.jsonl`.
+**Protect this computer on a Linux server.** `sudo denyout-cli hostctl apply --uid "$(id -u)" --no-elevate --set profile=agent`, run once as the user to protect, installs the `denyout-hostguard` service. `--set profile=agent` allows only listed sites (leave it out for Safe desktop, the default, which blocks known threats and secret leaks only). It runs the filtering proxy as the `denyout-proxy` user and turns protection on. Change the policy with `denyout-cli hostctl policy` (loosening needs `sudo`), see what is enforced with `denyout-cli hostctl policy show`, and turn it off with `sudo denyout-cli hostctl remove --no-elevate --uid "$(id -u)"`. The proxy log is `/var/log/denyout/audit.jsonl`.
 
 
 - Unit `denyout.service` runs `serve`. 

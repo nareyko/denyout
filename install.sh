@@ -454,7 +454,8 @@ protect_hint() {
   echo "  Within about 10 seconds web traffic is no longer filtered (default fail policy: keep the internet working)." >&2
   echo "  Turn Protect on again: open DenyOut (tray) and choose Protect computer," >&2
   case "$(uname -s)" in
-    Linux) echo "  or, on a server: sudo \"${INSTALL_DIR}/denyout-cli\" hostctl apply --uid \"\$(id -u)\" --no-elevate" >&2 ;;
+    Linux) echo "  or, on a server: sudo \"${INSTALL_DIR}/denyout-cli\" hostctl apply --uid \"\$(id -u)\" --no-elevate --set profile=agent" >&2
+      echo "  (leave out --set profile=agent if you ran the proxy with DENYOUT_POLICY_PROFILE=browse)" >&2 ;;
     *) echo "  or, on a server, restart your proxy: denyout-cli hostctl proxyd ... (then hostctl apply)." >&2 ;;
   esac
   echo "" >&2

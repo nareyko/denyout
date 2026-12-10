@@ -8,10 +8,10 @@
 - **Server (Linux):** upgrade, then run this once. The helper now starts the proxy itself, so stop starting `hostctl proxyd` (remove it from your own units or scripts). A CA of your own is no longer used: the helper creates a new one and adds it to the system trust store.
 
   ```sh
-  sudo "$(command -v denyout-cli)" hostctl apply --uid "$(id -u)" --no-elevate
+  sudo "$(command -v denyout-cli)" hostctl apply --uid "$(id -u)" --no-elevate --set profile=agent
   ```
 
-  Settings you used to pass to the proxy are now policy changes, for example `--set profile=agent --set allow=api.example.com`.
+  `--set profile=agent` (Agents only: only listed sites) is what `hostctl proxyd` enforced by default. Leave it out if you ran proxyd with `DENYOUT_POLICY_PROFILE=browse`: without it a new installation uses Safe desktop, which allows far more. Other settings you used to pass to the proxy are policy changes too: add `--set allow=api.example.com` once for each site in `DENYOUT_ALWAYS_ALLOW`.
 - **Check:** `denyout-cli hostctl caps` lists `sep1` when the new helper is running.
 
 ### Linux Protect
