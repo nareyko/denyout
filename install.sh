@@ -453,7 +453,10 @@ protect_hint() {
   echo "denyout install: !! Protect this computer was On and the upgrade stopped it." >&2
   echo "  Within about 10 seconds web traffic is no longer filtered (default fail policy: keep the internet working)." >&2
   echo "  Turn Protect on again: open DenyOut (tray) and choose Protect computer," >&2
-  echo "  or, on a server, restart your proxy: denyout-cli hostctl proxyd ... (then hostctl apply)." >&2
+  case "$(uname -s)" in
+    Linux) echo "  or, on a server: sudo \"${INSTALL_DIR}/denyout-cli\" hostctl apply --uid \"\$(id -u)\" --no-elevate" >&2 ;;
+    *) echo "  or, on a server, restart your proxy: denyout-cli hostctl proxyd ... (then hostctl apply)." >&2 ;;
+  esac
   echo "" >&2
 }
 

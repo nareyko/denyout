@@ -2,9 +2,9 @@
 # Runs inside a NET_ADMIN container. $1 = denyout-cli.
 # Soak: SOAK_CONC concurrent clients (uid 1000, redirected into the proxy) for
 # SOAK_SECONDS while the proxy (SIGKILL) and the helper (SIGKILL) are restarted
-# repeatedly. Asserts: state returns to protected, rules present/removed as the
-# fail-soft policy dictates, no orphan redirect at the end, and bounded
-# goroutine / fd / thread growth of the final proxy and helper processes.
+# repeatedly. Asserts: the helper brings the proxy back, state returns to protected,
+# no orphan redirect at the end, and bounded goroutine / fd / thread growth of the
+# final proxy and helper processes.
 set -u
 BIN=$1
 DUR=${SOAK_SECONDS:-60}
@@ -13,10 +13,10 @@ MAX_FD_GROWTH=${SOAK_MAX_FD_GROWTH:-40}
 MAX_GOROUTINE_GROWTH=${SOAK_MAX_GOROUTINE_GROWTH:-100}
 MAX_HELPER_FD_GROWTH=${SOAK_MAX_HELPER_FD_GROWTH:-20}
 apt-get update -qq >/dev/null 2>&1
-apt-get install -y -qq iproute2 nftables ca-certificates procps curl util-linux >/dev/null 2>&1
+apt-get install -y -qq iproute2 nftables ca-certificates procps curl util-linux passwd >/dev/null 2>&1
 id -u owner >/dev/null 2>&1 || useradd -u 1000 -M -s /usr/sbin/nologin owner
-mkdir -p /var/lib/denyout; echo 1000 > /var/lib/denyout/owner_uid
-CA=/tmp/ca; mkdir -p $CA; PORT=18443; fail=0
+fail=0
+HB=/usr/lib/denyout/denyout-cli
 STATE=/run/denyout-hostguard.state
 export DENYOUT_DEBUG_STATS=1
 ok()  { echo "PASS: $*"; }
@@ -27,24 +27,24 @@ fds() { ls /proc/$1/fd 2>/dev/null | wc -l; }
 threads() { awk '/^Threads:/{print $2}' /proc/$1/status 2>/dev/null; }
 rss_kb() { awk '/^VmRSS:/{print $2}' /proc/$1/status 2>/dev/null; }
 
+# The proxy is a child of the helper and writes to the same log.
 start_helper() {
   rm -f /run/denyout-hostguard.sock
-  $BIN hostctl helper-serve >>/tmp/helper.log 2>&1 & HP=$!
+  $HB hostctl helper-serve >>/tmp/helper.log 2>&1 & HP=$!
   for i in $(seq 1 50); do [ -S /run/denyout-hostguard.sock ] && break; sleep 0.1; done
 }
-start_proxy() {
-  $BIN hostctl proxyd --port $PORT --ca-dir $CA >>/tmp/proxyd.log 2>&1 & PP=$!
-  for i in $(seq 1 100); do ss -ltn | grep -q ":$PORT" && break; sleep 0.1; done
+proxy_pid() { pgrep -f '[h]ostctl managed-proxy' | tail -1; }
+wait_new_proxy() { # $1 = old pid
+  for i in $(seq 1 100); do p=$(proxy_pid); [ -n "$p" ] && [ "$p" != "$1" ] && { PP=$p; return 0; }; sleep 0.1; done; return 1
 }
 goroutines() { # prints goroutine count of the proxy via SIGUSR1
-  local before; before=$(grep -c '^debug-stats' /tmp/proxyd.log)
+  local before; before=$(grep -c '^debug-stats' /tmp/helper.log)
   kill -USR1 $PP 2>/dev/null
   for i in $(seq 1 20); do
-    [ "$(grep -c '^debug-stats' /tmp/proxyd.log)" -gt "$before" ] && break; sleep 0.1
+    [ "$(grep -c '^debug-stats' /tmp/helper.log)" -gt "$before" ] && break; sleep 0.1
   done
-  grep '^debug-stats' /tmp/proxyd.log | tail -1 | sed 's/.*goroutines=//'
+  grep '^debug-stats' /tmp/helper.log | tail -1 | sed 's/.*goroutines=//'
 }
-apply() { $BIN hostctl apply --port $PORT --ca $CA/ca.crt --uid 1000 >/tmp/apply.txt 2>&1 || { cat /tmp/apply.txt; bad "apply"; }; }
 # One client attempt as the redirected uid: TLS to an unroutable address ends up at the proxy.
 one_client() {
   setpriv --reuid=1000 --regid=1000 --clear-groups \
@@ -58,12 +58,14 @@ wait_state() { # $1 regex, $2 seconds
   for i in $(seq 1 "$2"); do state | grep -Eq "$1" && return 0; sleep 1; done; return 1
 }
 
-: >/tmp/proxyd.log; : >/tmp/helper.log
+# Install (which starts a helper of its own), then run the helper in the foreground of
+# this script so that its log, including the proxy's, can be read.
+$BIN hostctl apply --uid 1000 --no-elevate --set profile=agent >/tmp/apply.txt 2>&1 || { cat /tmp/apply.txt; bad "apply"; }
+pkill -TERM -f '[h]ostctl helper-serve'; sleep 1
+: >/tmp/helper.log
 start_helper
-start_proxy
-for i in $(seq 1 50); do [ -f $CA/ca.crt ] && break; sleep 0.1; done
-[ -f $CA/ca.crt ] || bad "proxyd did not create CA"
-apply
+for i in $(seq 1 100); do PP=$(proxy_pid); [ -n "$PP" ] && break; sleep 0.1; done
+sleep 1
 has_table && ok "rules applied" || bad "rules not applied"
 state | grep -q "^degraded" && bad "initial state degraded" || ok "initial state ok ($(state))"
 HELPER_FD0=$(fds $HP)
@@ -74,27 +76,28 @@ END=$(( $(date +%s) + DUR )); cycle=0
 while [ "$(date +%s)" -lt "$END" ]; do
   cycle=$((cycle+1))
   sleep 3
-  kill -9 $PP 2>/dev/null; wait $PP 2>/dev/null
-  for i in $(seq 1 15); do has_table || break; sleep 1; done
-  has_table && bad "cycle $cycle: orphan redirect with dead proxy" || ok "cycle $cycle: redirect removed (fail-soft)"
-  wait_state '^degraded' 3 || bad "cycle $cycle: state not degraded: $(state)"
-  start_proxy
+  old=$PP
+  kill -9 $PP 2>/dev/null
+  wait_new_proxy "$old" && ok "cycle $cycle: proxy restarted by the helper" || bad "cycle $cycle: proxy not restarted"
   for i in $(seq 1 20); do has_table && break; sleep 1; done
-  has_table && ok "cycle $cycle: redirect restored" || bad "cycle $cycle: redirect not restored"
-  wait_state '^protected' 5 && ok "cycle $cycle: state=protected" || bad "cycle $cycle: state=$(state)"
+  has_table && ok "cycle $cycle: redirect in place" || bad "cycle $cycle: redirect missing"
+  wait_state '^protected' 15 && ok "cycle $cycle: state=protected" || bad "cycle $cycle: state=$(state)"
   if [ $((cycle % 2)) = 0 ]; then
+    old=$PP
     kill -9 $HP 2>/dev/null; wait $HP 2>/dev/null
     has_table || bad "cycle $cycle: rules vanished on helper crash"
     start_helper
+    wait_new_proxy "$old" || bad "cycle $cycle: no proxy after helper restart"
     wait_state '^(protected|restored_after_restart)' 8 && ok "cycle $cycle: helper restarted, state=$(state)" || bad "cycle $cycle: helper state=$(state)"
+    HELPER_FD0=$(fds $HP)
   fi
 done
 stop_load
 echo "== quiesce, then leak check over a steady load window (final proxy process)"
 wait_state '^(protected|restored_after_restart)' 10 || bad "pre-steady state: $(state)"
-has_table || { apply; sleep 1; }
+sleep 1
 G0=$(goroutines); F0=$(fds $PP); T0=$(threads $PP); R0=$(rss_kb $PP)
-D0=$(grep -c "^denyout: DENY" /tmp/proxyd.log); start_load; sleep 5; GP=$(goroutines); sleep 5; stop_load; sleep 5; D1=$(grep -c "^denyout: DENY" /tmp/proxyd.log)
+D0=$(grep -c "^denyout: DENY" /tmp/helper.log); start_load; sleep 5; GP=$(goroutines); sleep 5; stop_load; sleep 5; D1=$(grep -c "^denyout: DENY" /tmp/helper.log)
 # Floor, not a throughput target: the 10 s window yields 15-38 handled connections depending on host
 # load (main: 21-35, n=6). The check only proves the load really went through the proxy.
 [ $((D1 - D0)) -ge 10 ] && ok "load reached the proxy ($((D1 - D0)) connections handled, mid-load goroutines ${GP:-?})" || bad "load did not reach the proxy ($((D1 - D0)) connections)"
@@ -109,14 +112,12 @@ echo "helper fds $HELPER_FD0 -> $HELPER_FD1"
 wait_state '^(protected|restored_after_restart)' 5 && ok "final state ok: $(state)" || bad "final state: $(state)"
 has_table && ok "redirect in place while protected" || bad "redirect missing at end"
 
-echo "== end: proxy dies, then Protect Off; no orphan redirect may remain"
-kill -9 $PP 2>/dev/null; wait $PP 2>/dev/null
-for i in $(seq 1 15); do has_table || break; sleep 1; done
-has_table && bad "orphan redirect after proxy loss" || ok "no orphan redirect after proxy loss"
-$BIN hostctl remove --port $PORT --uid 1000 >/tmp/remove.txt 2>&1; echo "remove: $(cat /tmp/remove.txt)"; echo "state after remove: $(state) / helper alive: $(kill -0 $HP 2>&1 && echo y)"
-start_proxy; sleep 6
-has_table && bad "redirect resurrected after Protect Off" || ok "no resurrection after Protect Off"
-kill $PP 2>/dev/null; kill $HP 2>/dev/null
+echo "== end: Protect Off; no orphan redirect may remain"
+$HB hostctl remove --no-elevate --uid 1000 >/tmp/remove.txt 2>&1 || bad "remove: $(cat /tmp/remove.txt)"
+sleep 6
+has_table && bad "redirect present after Protect Off" || ok "no redirect after Protect Off"
+[ -z "$(proxy_pid)" ] && ok "proxy stopped" || bad "proxy still running"
+kill $HP 2>/dev/null
 
-[ $fail = 0 ] && echo "soak: OK" || { echo "soak: FAILED"; tail -n 20 /tmp/proxyd.log; tail -n 20 /tmp/helper.log; }
+[ $fail = 0 ] && echo "soak: OK" || { echo "soak: FAILED"; tail -n 40 /tmp/helper.log; }
 exit $fail

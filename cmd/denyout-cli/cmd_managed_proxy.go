@@ -156,6 +156,7 @@ func cmdHostctlManagedProxy([]string) int {
 	} else {
 		threats = st
 	}
+	startDebugStats()
 	srv, sink, err := startManagedProxy(ctx, cfg, ln4, ln6, threats, settings.EnvBool(os.Getenv("DENYOUT_TLS_INSECURE_UPSTREAM")))
 	if err != nil {
 		return fail(err)

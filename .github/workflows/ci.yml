@@ -153,6 +153,8 @@ jobs:
         run: sh scripts/security-helper-regression-docker.sh
       - name: Helper watchdog + IPv6 listener e2e
         run: sh scripts/watchdog-e2e-docker.sh
+      - name: Linux protection end to end (separate proxy user)
+        run: sh scripts/protect-isolation-docker.sh
       - name: Installer integrity gates
         run: sh scripts/install-verify-test-docker.sh
       - name: Agent compatibility (Claude Code, Codex, Freehand; mock models, no network)

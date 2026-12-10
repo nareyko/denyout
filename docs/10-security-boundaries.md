@@ -29,20 +29,35 @@ DenyOut **must not** claim that it:
 ### Residual limits added by the 2026-11 review
 
 - The helper is fail-soft by default: after ~6s with a dead proxy the redirect is removed (state `degraded`) to avoid blackholing HTTPS. Strict users pick "Block web traffic until it recovers" in Settings (`fail_policy`), or set `DENYOUT_FAIL_CLOSED=1` / `DENYOUT_FAIL_POLICY=closed` for the helper; the tray notifies when the state enters `degraded`.
-- Any process running as the *owner uid* (including a sandboxed agent) can talk to the helper; its verbs are validated and constrained, but the owner uid is inside the trust boundary of the helper API. **This is now detected, not prevented**: see "Owner-uid detection" below. A separate-uid design that would prevent it is in [`docs/design-agent-uid-split.md`](design-agent-uid-split.md) (not implemented).
+- **Linux:** programs running as the protected user (including an agent) cannot turn Protect off or loosen it: the proxy runs as `denyout-proxy`, the helper owns the policy and the CA key, and anything that lets more through needs administrator authorisation. See "Linux: what the protected user can change" below for what this does not cover.
+- **macOS and Windows:** the proxy runs under the user's own account, so programs running as that user can stop it or change its settings.
 - IPv6 is protected via the nft redirect + QUIC drop, not through the TUN data plane. DNS (and DoH), non-80/443 TCP and other UIDs are out of scope.
 - Release authenticity needs the cosign signature check (`DENYOUT_VERIFY_SIG=require`); a bare checksum only detects corruption.
 
-### Owner-uid detection (helper audit trail)
+### Linux: what the protected user can change
 
-Detection, not prevention. A process running as the owner uid can still ask the root helper to turn Protect off or weaker; what changed is that it can no longer do so unnoticed.
+| Without a password (stricter or neutral) | Needs administrator authorisation |
+| --- | --- |
+| Turn Protect on | Turn it off, pause it, uninstall |
+| Switch to Agents only | Switch to Safe desktop |
+| Remove an allowed site, switch a threat list on | Allow a site (also temporarily), switch a threat list off |
+| "Block web traffic" when the proxy stops | "Keep the internet working" when it stops |
+| | Allow QUIC or private addresses; TUN, VPN egress |
 
-- **What is recorded.** Every request the helper handles: mutating verbs (`apply`, `remove`, `teardown`, `fail-policy`, `uninstall-helper`, `tun-start`, `tun-stop`, `vpn-egress-*`) and every refused request become one JSONL event in `/var/lib/denyout/helper_audit.jsonl`; read-only verbs (`caps`, `version`, `fail-status`, `quic-stats`, `tun-stats`, `audit-tail`) are only counted. An event holds: time, verb, result (`ok` / `denied` / `error`), peer pid, ppid, uid, executable path (`readlink /proc/<pid>/exe`, `unknown` if the peer already exited), process name (`comm`), an exe class (`helper`, `system`, `user_install`, `other`, `unknown`) and the validated effective values for `apply` / `fail-policy` / `vpn-egress-apply` (port, fail policy, allow_quic, iface). It never holds command lines, environment, the raw request line or a CA path; the event type has no field that could carry them.
-- **File.** Mode `0600`, owner root. The `audit-tail N` verb is the one read path: it is peer-authorized like every other verb, and its reply is redacted by construction. A group-readable file would only add a second read path for every process in the owner's group and gain nothing, because the owner can already call the verb. The file is capped at 1 MiB with one rotated copy (`.1`); the last events are reloaded after a helper restart. A failed write is counted and never breaks the helper (the in-memory ring keeps serving). Denied (bad request) events are limited to 30 per minute so garbage cannot churn the trail, and lowering events are kept in a separate ring so a flood of other requests cannot push a `remove` out before the desktop polls.
-- **Trusted peer.** The exe is trusted if it is the very file the helper runs, or `denyout` / `denyout-cli` in a root-owned non-writable directory chain (for example `/usr/lib/denyout`), or in the owner's `~/.local/bin` / `~/bin` (where `install.sh` puts it). The last class is writable by the owner, so it is only a hint; the desktop-pid rule below is the stronger check. Reading a peer's exe needs `CAP_SYS_PTRACE` (the systemd unit is full root, so it has it); without it events degrade to `exe_class=unknown`, which is treated as untrusted.
-- **Suspicious.** A request that lowers protection (`remove`, `teardown`, `uninstall-helper`, `tun-stop`, `fail-policy open` while the effective policy is not already open, or an `apply` that moves the redirect to another port / newly allows QUIC / opens a closed policy) and did not fail authorization. With a desktop running, it is suspicious unless the peer is the desktop process itself or a direct child of it with a trusted exe (agents run as descendants of the desktop, so "any descendant" would exempt exactly what this exists to catch). `hostctl audit-tail` has no desktop to compare with and marks `SUSPICIOUS:untrusted_exe` only.
-- **What the user sees.** While Protect is on the desktop polls `audit-tail` every 5 s (one local socket call; nothing otherwise). A suspicious event raises a notification that passes quiet mode ("Protect was changed by <exe> (pid N) at <time>") and the `tampered` reason in `protectstate`, so Home / Problems / tray show Needs attention with a **Restore protection** button and an **It was me** dismiss. The note clears when the desktop re-applies Protect. `denyout-cli hostctl audit-tail [N] [--json]` prints the trail.
-- **What it does not do.** It does not stop the change. A same-uid process can run the trusted binary itself (caught only while a desktop is running, as `not_from_desktop`), can wait for the desktop to be closed (events from before the desktop started are not judged, and the note is in memory only, so a desktop restart forgets it, though the file keeps the trail), can kill the desktop, and can alter anything else running as the owner. Root can edit the file. Tests: `internal/hostguard/audit*_test.go`, `internal/desktop/tamper_test.go`, `scripts/docker/helper-exploits.sh` (T8), `scripts/docker/watchdog-e2e.sh`.
+The helper runs the proxy as the `denyout-proxy` system user, keeps the policy and the CA key under `/var/lib/denyout`, chooses the listening port itself, restores protection after a reboot and restarts the proxy if it stops. The redirect rules exempt only `denyout-proxy`.
+
+Not covered:
+
+- A user who can become root without being asked (passwordless `sudo`, membership in `docker` or a similar group, a cached `sudo` session in the same terminal) can do anything root can, and so can their agents.
+- A program can raise the password window itself, hoping you type the password. Read what the window asks for.
+- On X11, a program running as you can watch your keyboard, including the password.
+- The desktop app, its autostart entry and the first-install copy of `denyout-cli` are files you own. A program that replaces them before the first install gets what you authorise.
+- Traffic of other users and of subordinate uids (rootless containers) is not redirected. Only TCP 80/443 and UDP 443 are covered; DNS and other ports are not.
+- The default fail policy is still "keep the internet working": if the proxy cannot run, the rules are removed until it can. Choose "Block web traffic until it recovers" for the strict behaviour.
+
+### Helper audit trail
+
+Every request the helper handles that changes something, and every refused request, is one JSONL event in `/var/lib/denyout/helper_audit.jsonl` (root, `0600`; read with `denyout-cli hostctl audit-tail [N] [--json]`): time, verb, result, reason, peer pid/uid/executable, and the fail policy or interface where relevant. Policy changes are recorded by verb only. The file is capped at 1 MiB with one rotated copy. While Protect is on, the desktop warns about a change that lowered protection without administrator rights.
 
 ## 3. Honest comparison statements
 

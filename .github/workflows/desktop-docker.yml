@@ -24,8 +24,8 @@ on:
       - scripts/release-security-docker-test.sh
       - scripts/security-helper-regression-docker.sh
       - scripts/docker/helper-exploits.sh
-      - scripts/upgrade-docker-test.sh
-      - scripts/docker/upgrade-test.sh
+      - scripts/protect-upgrade-docker-test.sh
+      - scripts/docker/protect-upgrade.sh
       - install.sh
 
 permissions:
@@ -45,6 +45,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
       - name: Resolve tag
         id: tag
         env:
@@ -74,8 +77,8 @@ jobs:
       - name: Helper exploits / tamper audit on the released binary (D6)
         run: sh scripts/release-security-docker-test.sh "${{ steps.tag.outputs.tag }}" 2>&1 | tee security.log
         shell: bash
-      - name: Upgrade from v0.4.13 with Protect On (D8)
-        run: sh scripts/upgrade-docker-test.sh v0.4.13 "${{ steps.tag.outputs.tag }}" 2>&1 | tee upgrade.log
+      - name: Upgrade from v0.4.19 with Protect On, to this checkout (D8)
+        run: sh scripts/protect-upgrade-docker-test.sh v0.4.19 2>&1 | tee upgrade.log
         shell: bash
       - name: Summary
         if: always()
@@ -83,6 +86,6 @@ jobs:
         run: |
           {
             echo '```'
-            grep -hE '^(FAIL|==.*(passed|failed)|desktop-docker-test|security-helper-regression|RESULT .*EXPLOITED)' desktop.log protect.log security.log upgrade.log 2>/dev/null || true
+            grep -hE '^(FAIL|==.*(passed|failed)|desktop-docker-test|protect-upgrade|security-helper-regression|RESULT .*EXPLOITED)' desktop.log protect.log security.log upgrade.log 2>/dev/null || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

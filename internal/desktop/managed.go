@@ -229,7 +229,7 @@ func (a *App) startComputerManaged() error {
 
 func (a *App) protectStartFailed(err error) error {
 	a.setStatus("Needs admin")
-	// Test/CI elevate skip is not a user password cancel — do not sticky Off (unavailable).
+	// Test/CI elevate skip is not a user password cancel, so do not stick Off (unavailable).
 	if !hostguard.IsElevateDisabled(err) {
 		a.mu.Lock()
 		a.state.ComputerAvailable = false

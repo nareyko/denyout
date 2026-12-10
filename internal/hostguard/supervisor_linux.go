@@ -147,7 +147,7 @@ func proxyEnv() []string {
 		"XDG_CONFIG_HOME=" + proxyHomeDir(),
 	}
 	// Set on the service by an administrator (systemctl edit).
-	for _, k := range []string{"DENYOUT_TLS_INSECURE_UPSTREAM", "SSL_CERT_FILE", "SSL_CERT_DIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"} {
+	for _, k := range []string{"DENYOUT_TLS_INSECURE_UPSTREAM", "DENYOUT_DEBUG_STATS", "SSL_CERT_FILE", "SSL_CERT_DIR", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"} {
 		if v := os.Getenv(k); v != "" {
 			env = append(env, k+"="+v)
 		}

@@ -9,7 +9,7 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 BIN="${DENYOUT_BIN:-/tmp/denyout-cli-secreg}"
 command -v docker >/dev/null 2>&1 || { echo "docker required" >&2; exit 2; }
 if [ -z "${DENYOUT_BIN:-}" ]; then
-  (cd "$ROOT" && go build -buildvcs=false -o "$BIN" ./cmd/denyout-cli)
+  (cd "$ROOT" && CGO_ENABLED=0 go build -buildvcs=false -o "$BIN" ./cmd/denyout-cli)
 fi
 out=$(docker run --rm --cap-add NET_ADMIN --cap-add SYS_PTRACE --cap-add SETUID --cap-add SETGID --cap-add SETPCAP \
   -v "$BIN:/usr/local/bin/denyout-cli:ro" \

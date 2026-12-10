@@ -248,6 +248,9 @@ func FormatAuditEvent(ev AuditEvent, desktopPID int) string {
 	if ev.Peer.Comm != "" {
 		fmt.Fprintf(&b, " comm=%s", ev.Peer.Comm)
 	}
+	if ev.Reason != "" {
+		fmt.Fprintf(&b, " reason=%s", ev.Reason)
+	}
 	if ev.FailPolicy != "" {
 		fmt.Fprintf(&b, " fail_policy=%s", ev.FailPolicy)
 	}
