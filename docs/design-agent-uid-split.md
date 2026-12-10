@@ -1,6 +1,6 @@
 # Design: running agents under a separate uid
 
-Status: **design only, nothing here is implemented.** Owner decision needed (see section 15). Note (0.4.20): on Linux the proxy now runs under its own user and the helper requires administrator authorisation for anything that loosens protection, so section 1 below describes earlier releases. Running the *agent* under a separate uid, which would also protect your files from it, is still not implemented.
+Status: **design only, nothing here is implemented.** Owner decision needed (see section 15). Note (0.4.21): on Linux the proxy now runs under its own user and the helper requires administrator authorisation for anything that loosens protection, so section 1 below describes earlier releases. Running the *agent* under a separate uid, which would also protect your files from it, is still not implemented.
 
 Context: option B of [`design-security-open-decisions.md`](design-security-open-decisions.md) section 1; option D (audit + detect) already ships, see [`10-security-boundaries.md`](10-security-boundaries.md) "Helper audit trail".
 

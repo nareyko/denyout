@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.20 - Security release: Linux protection runs as its own user (unreleased)
+## 0.4.21 - Security release: Linux protection runs as its own user (2026-12-10)
 
 **Security release. All users should upgrade.** The helper issues affect v0.4.0 to v0.4.19. On Linux, upgrading the binary is not enough: the old helper keeps running until it is reinstalled.
 
