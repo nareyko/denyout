@@ -1,20 +1,36 @@
 # Changelog
 
-## 0.4.20 - Security release: Linux root helper (unreleased)
+## 0.4.20 - Security release: Linux protection runs as its own user (unreleased)
 
-**Security release. All Linux users of "Protect this computer" must upgrade and reinstall the root helper.** Affects v0.4.0 to v0.4.19. Upgrading the binary is not enough: the old helper keeps running until it is reinstalled.
+**Security release. All users should upgrade.** The helper issues affect v0.4.0 to v0.4.19. On Linux, upgrading the binary is not enough: the old helper keeps running until it is reinstalled.
 
-- **Desktop:** upgrade, then turn Protect on again. DenyOut asks for your password once and reinstalls the helper.
-- **Server:** upgrade and start your proxy again (the installer stops it). Then run these as the user who owns Protect (not from a root shell), with your proxy port and the `ca.crt` from your CA directory (default `~/.config/denyout/ca`):
+- **Desktop (Linux):** upgrade, then turn Protect on again. DenyOut asks for your password once and reinstalls the helper. If you have allowed sites, it shows them first so you can confirm them.
+- **Server (Linux):** upgrade, then run this once. The helper now starts the proxy itself, so stop starting `hostctl proxyd` (remove it from your own units or scripts). A CA of your own is no longer used: the helper creates a new one and adds it to the system trust store.
 
   ```sh
-  sudo "$(command -v denyout-cli)" hostctl helper-install --uid "$(id -u)"
-  sudo "$(command -v denyout-cli)" hostctl apply --port PORT --ca "$HOME/.config/denyout/ca/ca.crt" --uid "$(id -u)"
+  sudo "$(command -v denyout-cli)" hostctl apply --uid "$(id -u)" --no-elevate
   ```
 
-- **Check:** `denyout-cli hostctl caps` lists `capin1` when the new helper is running.
+  Settings you used to pass to the proxy are now policy changes, for example `--set profile=agent --set allow=api.example.com`.
+- **Check:** `denyout-cli hostctl caps` lists `sep1` when the new helper is running.
+
+### Linux Protect
+
 - **Security: fixed privilege issues in the Linux root helper and its installation.**
-- **Changed: the helper uses only a CA that was approved with an administrator password.** A new or replaced DenyOut CA needs one password prompt on the next Protect On.
+- **Security: the filtering proxy runs as a dedicated system user, `denyout-proxy`.** The policy and the certificate authority key are stored where your user account cannot change or read them, and the firewall rules exempt only that user. The `denyout-cli` binary no longer gets a file capability.
+- **Changed: making protection weaker needs an administrator password.** That includes turning Protect off or pausing it, quitting DenyOut while it is on, allowing a blocked site (also temporarily), switching from Agents only to Safe desktop, allowing QUIC, switching a threat list off, "keep the internet working" when the proxy stops, and uninstalling. Making it stricter, and turning it on, do not.
+- **Changed: protection stays on without the app.** The helper runs the proxy, restores protection after a reboot, and ends temporary allows on time.
+- **Changed: the proxy log is `/var/log/denyout/audit.jsonl`.** The desktop copies it into your History.
+- New: `denyout-cli hostctl policy` shows or changes what is enforced.
+
+### All platforms
+
+- **Security: dialog and elevation scripts receive text as data, not as part of the script.**
+- **Security: cloud settings sync asks locally before it reduces protection.**
+- **Security: the tray's local control endpoint requires a per-run token.**
+- **Security: tightened URL secret scanning.**
+
+macOS and Windows keep the previous design for Protect: the proxy runs under your account, so programs running as you can change its settings.
 
 ## 0.4.19 - Scanner and port 80 hardening (2026-12-09)
 
