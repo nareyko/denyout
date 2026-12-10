@@ -76,6 +76,7 @@ type App struct {
 	failHelper         *hostguard.FailPolicyStatus // helper's last report of the effective fail policy
 	wizardURL          string                      // only set when WebUI is enabled
 	controlURL         string                      // Ask IPC for proxyd
+	controlToken       string                      // required by the Ask IPC server
 	asks               *askFlight
 	wraps              map[string]*wrapProc
 	threats            *threatlists.Store // Book C cache (shared across Protect restarts)
@@ -398,7 +399,7 @@ func (a *App) startWizardServer(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Handler: localOnly(ln.Addr().String(), mux), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		<-ctx.Done()
 		sh, cancel := context.WithTimeout(context.Background(), 2*time.Second)

@@ -18,6 +18,7 @@ var OtherEnv = []EnvDoc{
 	{"DENYOUT_DESKTOP_NOTIFY", "denyout-cli run", "Set to 1 to also raise desktop notifications.", ""},
 	{"DENYOUT_OPEN_UI", "desktop", "Set to 1 to open the window at start.", ""},
 	{"DENYOUT_DETACHED", "desktop", "Internal marker: the process re-executed itself detached.", ""},
+	{"DENYOUT_CONTROL_STDIN", "desktop", "Internal marker: proxyd reads the tray control token from stdin.", ""},
 	{"DENYOUT_TUN_E2E", "tun gate", "Enables the experimental TUN data plane (see tun_dataplane).", "Experimental."},
 	{"DENYOUT_QUIC_MITM", "tun gate", "Enables experimental HTTP/3 decryption (see quic_mitm).", "Experimental."},
 	{"DENYOUT_VPN_EGRESS_E2E", "tun gate", "Enables the VPN-egress end-to-end lab path.", "Lab only."},

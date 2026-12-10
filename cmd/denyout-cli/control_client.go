@@ -1,18 +1,50 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/nareyko/denyout/internal/desktop"
 )
+
+// controlToken authenticates proxyd to the tray's control server.
+var controlToken string
+
+// readControlToken takes the token from the first line of stdin when the tray says it
+// sends one.
+func readControlToken(getenv func(string) string, stdin io.Reader) string {
+	if getenv(desktop.EnvControlStdin) != "1" {
+		return ""
+	}
+	line, _ := bufio.NewReader(io.LimitReader(stdin, 256)).ReadString('\n')
+	return strings.TrimSpace(line)
+}
+
+// controlDo sends one authenticated request to the tray.
+func controlDo(timeout time.Duration, method, u string, body []byte) (*http.Response, error) {
+	req, err := http.NewRequest(method, u, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if controlToken != "" {
+		req.Header.Set("Authorization", "Bearer "+controlToken)
+	}
+	client := &http.Client{Timeout: timeout}
+	return client.Do(req)
+}
 
 func askViaControl(base, host string) string {
 	u := strings.TrimRight(base, "/") + "/ask?host=" + url.QueryEscape(host)
-	client := &http.Client{Timeout: 5 * time.Minute}
-	resp, err := client.Get(u)
+	resp, err := controlDo(5*time.Minute, http.MethodGet, u, nil)
 	if err != nil {
 		return "deny"
 	}
@@ -34,8 +66,7 @@ func askViaControl(base, host string) string {
 func postControlAlways(base, host string) {
 	u := strings.TrimRight(base, "/") + "/always"
 	body, _ := json.Marshal(map[string]string{"host": host})
-	client := &http.Client{Timeout: 10 * time.Second}
-	resp, err := client.Post(u, "application/json", bytes.NewReader(body))
+	resp, err := controlDo(10*time.Second, http.MethodPost, u, body)
 	if err == nil {
 		resp.Body.Close()
 	}
@@ -49,8 +80,7 @@ func postControlDenyEvent(base, host string, reasons []string, redactedURL strin
 		"url":     redactedURL,
 		"notify":  doNotify,
 	})
-	client := &http.Client{Timeout: 5 * time.Second}
-	resp, err := client.Post(u, "application/json", bytes.NewReader(body))
+	resp, err := controlDo(5*time.Second, http.MethodPost, u, body)
 	if err == nil {
 		resp.Body.Close()
 	}

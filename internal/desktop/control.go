@@ -17,6 +17,7 @@ import (
 // POST /always {"host":"..."} persists Always allow.
 // POST /deny-event updates last-deny + optional toast.
 // GET /ready for readiness (tests).
+// Everything except /ready needs the per-run token that proxyd receives from the tray.
 func (a *App) startControlServer(ctx context.Context) (string, error) {
 	if a.asks == nil {
 		a.asks = newAskFlight()
@@ -34,11 +35,16 @@ func (a *App) startControlServer(ctx context.Context) (string, error) {
 	if a.opts.ControlListen != "" {
 		listen = a.opts.ControlListen
 	}
+	token, err := newControlToken()
+	if err != nil {
+		return "", err
+	}
 	ln, err := net.Listen("tcp", listen)
 	if err != nil {
 		return "", err
 	}
-	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	handler := localOnly(ln.Addr().String(), requireToken(token, mux))
+	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		<-ctx.Done()
 		sh, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -49,6 +55,7 @@ func (a *App) startControlServer(ctx context.Context) (string, error) {
 	url := "http://" + ln.Addr().String()
 	a.mu.Lock()
 	a.controlURL = url
+	a.controlToken = token
 	a.mu.Unlock()
 	AppendDesktopLog("INFO control IPC %s", url)
 	return url, nil

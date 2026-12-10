@@ -27,6 +27,7 @@ func (a *App) startComputer() error {
 	ask := a.state.AskMode && normalizePolicyProfile(a.state.PolicyProfile) != PolicyProfileBrowse
 	wizard := a.wizardURL
 	control := a.controlURL
+	controlToken := a.controlToken
 	a.status = "Starting..."
 	a.mu.Unlock()
 
@@ -111,6 +112,10 @@ func (a *App) startComputer() error {
 		env = append(env, "DENYOUT_ALWAYS_ALLOW="+strings.Join(allows, ","))
 	}
 	env = append(env, "DENYOUT_POLICY_PROFILE="+profile)
+	if control != "" {
+		env = append(env, EnvControlStdin+"=1")
+		cmd.Stdin = strings.NewReader(controlToken + "\n")
+	}
 	cmd.Env = env
 	if err := cmd.Start(); err != nil {
 		_ = hostguard.ElevateRemove(port, uid)

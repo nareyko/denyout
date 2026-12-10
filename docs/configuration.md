@@ -126,6 +126,7 @@ Everything else:
 | `DENYOUT_DESKTOP_NOTIFY` | `denyout-cli run` | `1` also raises desktop notifications | |
 | `DENYOUT_OPEN_UI` | desktop | `1` opens the window at start | |
 | `DENYOUT_DETACHED` | desktop | internal re-exec marker | |
+| `DENYOUT_CONTROL_STDIN` | desktop | internal marker: proxyd reads the tray control token from stdin | |
 | `DENYOUT_TUN_E2E` | tun gate | enables experimental TUN data plane | experimental |
 | `DENYOUT_QUIC_MITM` | tun gate | enables experimental HTTP/3 decryption | experimental |
 | `DENYOUT_VPN_EGRESS_E2E` | tun gate | VPN-egress lab path | lab only |

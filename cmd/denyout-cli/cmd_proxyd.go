@@ -254,5 +254,6 @@ func cmdHostctlProxyd(args []string) int {
 	if ex != nil {
 		return ex.emit()
 	}
+	controlToken = readControlToken(os.Getenv, os.Stdin)
 	return runProxyd(o, realProxydDeps())
 }
