@@ -122,57 +122,7 @@ func Scan(rawURL string, body []byte, opt Options) []Hit {
 	}
 
 	if rawURL != "" {
-		u, err := url.Parse(rawURL)
-		if err == nil {
-			if u.User != nil {
-				if _, hasPass := u.User.Password(); hasPass {
-					hits = append(hits, Hit{Detector: "userinfo", Reason: "secret_in_url", Evidence: "***"})
-				} else if len(scanTokenShapes(u.User.Username(), "secret_in_url", false)) > 0 {
-					// https://ghp_TOKEN@host/ — token used as the user name
-					hits = append(hits, Hit{Detector: "userinfo", Reason: "secret_in_url", Evidence: "***"})
-				}
-			}
-
-			carved := isSignedURLCarveOut(u)
-
-			if opt.NamedQueryEnabled {
-				q := u.Query()
-				for name, values := range q {
-					key := strings.ToLower(name)
-					for _, v := range values {
-						if len(v) < opt.MinValueLen {
-							continue
-						}
-						if _, hi := highConfidenceQueryParams[key]; hi {
-							hits = append(hits, Hit{Detector: "named_query_params", Reason: "secret_in_url", Evidence: "***"})
-							break
-						}
-						if _, ctx := contextSensitiveQueryParams[key]; ctx {
-							if valueLooksLikeSecret(v) || vendorShapedNamedValue(key, v) {
-								hits = append(hits, Hit{Detector: "named_query_params", Reason: "secret_in_url", Evidence: "***"})
-								break
-							}
-						}
-					}
-				}
-			}
-
-			// Token shapes in query/path/fragment — skip when structural signed-URL carve-out matches
-			// (GitHub CDN JWT/sig, AWS SigV4), unless a high-confidence secret param is also present.
-			if !carved || hasHighConfidenceSecretParam(u, opt.MinValueLen) {
-				blob := u.RawQuery + " " + u.Path + " " + u.Fragment
-				// Also scan query-decoded text so PEM / Basic / DB URIs survive %20 encoding.
-				if dec, err := url.QueryUnescape(blob); err == nil && dec != blob {
-					blob = blob + " " + dec
-				}
-				// Browser Google APIs put public AIza… keys in ?key=; that is not agent exfil.
-				skipGoogleAPIKey := isGoogleBrowserAPIHost(u.Hostname())
-				hits = append(hits, scanTokenShapes(blob, "secret_in_url", skipGoogleAPIKey)...)
-				if awsAccessKeySecretPair(blob) {
-					hits = append(hits, Hit{Detector: "aws_key_secret_pair", Reason: "secret_in_url", Evidence: "***"})
-				}
-			}
-		}
+		hits = append(hits, scanURLParts(rawURL, opt)...)
 	}
 	if len(body) > 0 {
 		hits = append(hits, scanTokenShapes(string(body), "secret_in_body", false)...)
@@ -183,18 +133,79 @@ func Scan(rawURL string, body []byte, opt Options) []Hit {
 	return dedupeHits(hits)
 }
 
-func valueLooksLikeSecret(v string) bool {
-	if dec, err := url.QueryUnescape(v); err == nil {
-		v = dec
+// scanURLParts checks the userinfo, host name, query, path and fragment of a URL.
+func scanURLParts(rawURL string, opt Options) []Hit {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		// A URL that does not parse is still scanned, as one string.
+		_, query, _ := strings.Cut(rawURL, "?")
+		hits := namedParamHits(query, opt)
+		return append(hits, blobHits(withDecoded(rawURL), false)...)
 	}
-	return len(scanTokenShapes(v, "secret_in_url", false)) > 0
+	var hits []Hit
+	if u.User != nil {
+		if _, hasPass := u.User.Password(); hasPass {
+			hits = append(hits, Hit{Detector: "userinfo", Reason: "secret_in_url", Evidence: "***"})
+		} else if len(scanTokenShapes(u.User.Username(), "secret_in_url", false)) > 0 {
+			// https://ghp_TOKEN@host/ — token used as the user name
+			hits = append(hits, Hit{Detector: "userinfo", Reason: "secret_in_url", Evidence: "***"})
+		}
+	}
+	if hostHasToken(u.Hostname()) {
+		hits = append(hits, Hit{Detector: "token_in_host", Reason: "secret_in_url", Evidence: "***"})
+	}
+	hits = append(hits, namedParamHits(u.RawQuery, opt)...)
+
+	// Signed URLs (GitHub CDN, AWS SigV4) legitimately carry a signature, a credential
+	// id and a session token; only those parameters are left out of the scan.
+	signed := isSignedURLCarveOut(u)
+	query := u.RawQuery
+	if signed {
+		query = unsignedQuery(u)
+	}
+	blob := withDecoded(query + " " + u.Path + " " + u.Fragment)
+	if signed {
+		blob = dropWordMatches(blob)
+	}
+	// Browser Google APIs put public AIza… keys in ?key=; that is not agent exfil.
+	return append(hits, blobHits(blob, isGoogleBrowserAPIHost(u.Hostname()))...)
+}
+
+// blobHits looks for token shapes in the text of a URL.
+func blobHits(blob string, skipGoogleAPIKey bool) []Hit {
+	hits := scanTokenShapes(blob, "secret_in_url", skipGoogleAPIKey)
+	if awsAccessKeySecretPair(blob) {
+		hits = append(hits, Hit{Detector: "aws_key_secret_pair", Reason: "secret_in_url", Evidence: "***"})
+	}
+	return hits
+}
+
+// namedParamHits flags query parameters whose name says they hold a secret.
+func namedParamHits(rawQuery string, opt Options) []Hit {
+	if !opt.NamedQueryEnabled {
+		return nil
+	}
+	for _, p := range queryPairs(rawQuery) {
+		if len(p.value) < opt.MinValueLen {
+			continue
+		}
+		key := strings.ToLower(p.name)
+		_, hi := highConfidenceQueryParams[key]
+		_, ctx := contextSensitiveQueryParams[key]
+		if hi || ctx && (valueLooksLikeSecret(p.value) || vendorShapedNamedValue(key, p.value)) {
+			return []Hit{{Detector: "named_query_params", Reason: "secret_in_url", Evidence: "***"}}
+		}
+	}
+	return nil
+}
+
+func valueLooksLikeSecret(v string) bool {
+	return len(scanTokenShapes(decodeForm(v), "secret_in_url", false)) > 0
 }
 
 // vendorShapedNamedValue catches datadog-like 32-hex under app_key / token only (not bare "key").
 func vendorShapedNamedValue(param, v string) bool {
-	if dec, err := url.QueryUnescape(v); err == nil {
-		v = dec
-	}
+	v = decodeForm(v)
 	switch param {
 	case "app_key", "token":
 		return reHex32.MatchString(strings.TrimSpace(v))
@@ -216,22 +227,6 @@ func awsAccessKeySecretPair(blob string) bool {
 				continue
 			}
 			return true
-		}
-	}
-	return false
-}
-
-func hasHighConfidenceSecretParam(u *url.URL, minLen int) bool {
-	q := u.Query()
-	for name, values := range q {
-		key := strings.ToLower(name)
-		if _, ok := highConfidenceQueryParams[key]; !ok {
-			continue
-		}
-		for _, v := range values {
-			if len(v) >= minLen {
-				return true
-			}
 		}
 	}
 	return false
@@ -415,16 +410,30 @@ func RedactURL(raw string) string {
 			break
 		}
 	}
+	hostToken := hostHasToken(u.Hostname())
 	if !needsHeavy {
 		// Any known token shape (Stripe, Telegram, GitLab, Google, SendGrid, ...), not
 		// just a handful: otherwise those tokens survive in audit/stderr output.
-		needsHeavy = reJWT.MatchString(raw) || len(scanTokenShapes(raw, "", false)) > 0
+		decoded := withDecoded(raw)
+		needsHeavy = hostToken || reJWT.MatchString(decoded) || len(scanTokenShapes(decoded, "", false)) > 0
+	}
+	if !needsHeavy {
+		// u.Query drops malformed pairs, so their values were not starred above.
+		if _, err := url.ParseQuery(u.RawQuery); err != nil {
+			for _, p := range queryPairs(u.RawQuery) {
+				if _, ok := namedQueryParams[strings.ToLower(p.name)]; ok && p.value != "" {
+					needsHeavy = true
+				}
+			}
+		}
 	}
 	if needsHeavy {
 		if u.User != nil {
 			u.User = url.UserPassword("***", "***")
 		}
-		if u.Host != "" {
+		if hostToken {
+			u.Host = "***"
+		} else if u.Host != "" {
 			u.Host = redactMarkers(u.Host, markers)
 		}
 		if u.Opaque != "" {

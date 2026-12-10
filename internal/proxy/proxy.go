@@ -19,6 +19,7 @@ import (
 
 	"github.com/nareyko/denyout/internal/audit"
 	"github.com/nareyko/denyout/internal/policy"
+	"github.com/nareyko/denyout/internal/secrets"
 )
 
 // TLSMode is intercept or passthrough.
@@ -711,11 +712,11 @@ func (s *Server) logDecision(rv policy.RequestView, d policy.Decision, start tim
 		Mode:       s.cfg.Engine.Cfg.Mode,
 		Inspection: rv.Inspection,
 		Network: audit.Network{
-			DestHost:   rv.DestHost,
+			DestHost:   secrets.RedactHost(rv.DestHost),
 			DestPort:   int(rv.DestPort),
 			DestIPs:    ips,
 			Protocol:   rv.Protocol,
-			ServerName: rv.ServerName,
+			ServerName: secrets.RedactHost(rv.ServerName),
 		},
 		HTTP: &audit.HTTPInfo{
 			Method:        rv.Method,
@@ -732,7 +733,7 @@ func (s *Server) logDecision(rv policy.RequestView, d policy.Decision, start tim
 	}
 	_ = s.cfg.Audit.Log(ev)
 	if d.Verdict == "deny" {
-		fmt.Fprintf(os.Stderr, "denyout: DENY host=%s reasons=%s\n", rv.DestHost, strings.Join(d.Reasons, ","))
+		fmt.Fprintf(os.Stderr, "denyout: DENY host=%s reasons=%s\n", secrets.RedactHost(rv.DestHost), strings.Join(d.Reasons, ","))
 		if s.cfg.OnDeny != nil {
 			s.cfg.OnDeny(rv.DestHost, append([]string(nil), d.Reasons...), redURL)
 		}
