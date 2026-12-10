@@ -68,7 +68,9 @@ func TestUISyncNowPushAndPull(t *testing.T) {
 		t.Fatalf("stored %s", stored)
 	}
 
-	// Newer remote should pull
+	// Newer remote should pull; a new allowed site needs local confirmation.
+	a.hooks.toolkit = func() bool { return true }
+	a.hooks.confirm = func(string, string, string, string) bool { return true }
 	newer := `{"schema_version":1,"updated_at":"2099-01-01T00:00:00Z","settings":{"notify_level":"quiet","always_allow_hosts":["cloud.example"]}}`
 	stored = []byte(newer)
 	a.state.ConfigUpdatedAt = "2020-01-01T00:00:00Z"
@@ -90,5 +92,57 @@ func TestUISyncNowDisabled(t *testing.T) {
 	res, err := a.UISyncNow()
 	if err != nil || res.Pushed || !strings.Contains(res.Message, "turned off") {
 		t.Fatalf("%v %+v", err, res)
+	}
+}
+
+func TestSyncPullAsksBeforeLoweringProtection(t *testing.T) {
+	const doc = `{"schema_version":1,"updated_at":"2099-01-01T00:00:00Z","settings":{"notify_level":"quiet","always_allow_hosts":["cloud.example"],"fail_policy":"closed"}}`
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, doc)
+	}))
+	defer ts.Close()
+
+	for _, c := range []struct {
+		name              string
+		toolkit, accept   bool
+		hosts, asked      int
+		remembersRemoteAt bool
+	}{
+		{"declined", true, false, 0, 1, true},
+		{"accepted", true, true, 1, 1, true},
+		{"no dialog tool", false, true, 0, 0, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := &App{opts: Options{Version: "test"}, state: DefaultState(), accountHTTP: ts.Client()}
+			a.state.AccountAPIBase = ts.URL
+			a.state.AccountEmail = "u@example.com"
+			a.state.AccountToken = "tok"
+			a.state.SyncEnabled = true
+			a.state.SyncEnabledSet = true
+			a.state.ConfigUpdatedAt = "2020-01-01T00:00:00Z"
+			asked := 0
+			a.hooks.toolkit = func() bool { return c.toolkit }
+			a.hooks.confirm = func(_, text, _, _ string) bool {
+				asked++
+				if !strings.Contains(text, "cloud.example") {
+					t.Errorf("dialog does not name the site: %s", text)
+				}
+				return c.accept
+			}
+			res, err := a.UISyncNow()
+			if err != nil || !res.Pulled {
+				t.Fatalf("%v %+v", err, res)
+			}
+			if len(a.state.AlwaysAllowHosts) != c.hosts || asked != c.asked {
+				t.Fatalf("hosts=%v asked=%d", a.state.AlwaysAllowHosts, asked)
+			}
+			// Changes that do not lower protection apply either way.
+			if a.state.NotifyLevel != "quiet" || a.state.FailPolicy != "closed" {
+				t.Fatalf("%+v", a.state)
+			}
+			if got := strings.HasPrefix(a.state.ConfigUpdatedAt, "2099"); got != c.remembersRemoteAt {
+				t.Fatalf("ConfigUpdatedAt=%s", a.state.ConfigUpdatedAt)
+			}
+		})
 	}
 }

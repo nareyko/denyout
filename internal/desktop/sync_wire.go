@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nareyko/denyout/internal/appstate"
 	"github.com/nareyko/denyout/internal/cloudsync"
 )
 
@@ -60,10 +61,15 @@ func (a *App) UISyncNow() (SyncResult, error) {
 	}
 
 	if remote.UpdatedAt.After(localDoc.UpdatedAt) {
-		if err := a.applyRemoteDocument(remote); err != nil {
+		note, err := a.applyRemoteDocument(remote)
+		if err != nil {
 			return SyncResult{}, err
 		}
-		return SyncResult{OK: true, Message: "Pulled cloud settings (newer on server).", Pulled: true}, nil
+		msg := "Pulled cloud settings (newer on server)."
+		if note != "" {
+			msg += " " + note
+		}
+		return SyncResult{OK: true, Message: msg, Pulled: true}, nil
 	}
 
 	if localDoc.UpdatedAt.Equal(remote.UpdatedAt) {
@@ -95,12 +101,44 @@ func (a *App) pushLocalDoc(ctx context.Context, cli *cloudsync.Client, doc cloud
 	return SyncResult{OK: true, Message: msg, Pushed: true}, nil
 }
 
-func (a *App) applyRemoteDocument(doc cloudsync.Document) error {
+// chooseSyncSettings asks the user before cloud settings may lower protection on this
+// computer. answered is false when no dialog could be shown, so the next sync asks again.
+func (a *App) chooseSyncSettings(r appstate.SyncReview) (s cloudsync.Settings, note string, answered bool) {
+	if len(r.Weakening) == 0 {
+		return r.Full, "", true
+	}
+	if !a.toolkitAvailable() {
+		return r.Safe, "Changes that lower protection were not applied: no dialog tool to confirm them (install zenity or kdialog).", false
+	}
+	text := "Your synced settings would lower protection on this computer:\n\n- " +
+		strings.Join(r.Weakening, "\n- ") + "\n\nApply these changes?"
+	if a.confirmDialog("DenyOut sync", text, "Apply", "Keep current") {
+		return r.Full, "", true
+	}
+	return r.Safe, "Changes that lower protection were not applied.", true
+}
+
+// applyRemoteDocument merges a pulled document; note tells the user what was held back.
+func (a *App) applyRemoteDocument(doc cloudsync.Document) (note string, err error) {
+	threat := a.threatSyncPrefs()
 	a.mu.Lock()
-	ApplySyncSettings(&a.state, doc.Settings)
-	a.state.ConfigUpdatedAt = doc.UpdatedAt.UTC().Format(time.RFC3339)
+	review := reviewSyncSettings(a.state, threat, doc.Settings)
+	a.mu.Unlock()
+	settings, note, answered := a.chooseSyncSettings(review)
+	if len(review.Weakening) > 0 {
+		LogBlock("sync_weakening", map[string]any{"changes": len(review.Weakening), "applied": note == ""})
+	}
+	return note, a.applySyncedSettings(settings, doc.UpdatedAt, answered)
+}
+
+func (a *App) applySyncedSettings(settings cloudsync.Settings, updatedAt time.Time, markSeen bool) error {
+	a.mu.Lock()
+	ApplySyncSettings(&a.state, settings)
+	if markSeen {
+		a.state.ConfigUpdatedAt = updatedAt.UTC().Format(time.RFC3339)
+	}
 	st := a.state
-	prefs, haveThreat := ThreatPrefsFromSettings(doc.Settings)
+	prefs, haveThreat := ThreatPrefsFromSettings(settings)
 	needRebind := a.proxyd != nil || a.session != nil
 	hosts := append([]string(nil), a.state.AlwaysAllowHosts...)
 	a.mu.Unlock()

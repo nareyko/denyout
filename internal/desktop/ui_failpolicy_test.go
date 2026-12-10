@@ -80,7 +80,7 @@ func TestRemoteSyncCannotReopenFailPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc := cloudsync.Document{SchemaVersion: cloudsync.SchemaVersion, Settings: cloudsync.Settings{FailPolicy: "open"}}
-	if err := a.applyRemoteDocument(doc); err != nil {
+	if _, err := a.applyRemoteDocument(doc); err != nil {
 		t.Fatal(err)
 	}
 	if LoadState().FailPolicy != "closed" || a.UIFailPolicy().Setting != "closed" {
@@ -91,7 +91,7 @@ func TestRemoteSyncCannotReopenFailPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc.Settings.FailPolicy = "closed"
-	if err := a.applyRemoteDocument(doc); err != nil {
+	if _, err := a.applyRemoteDocument(doc); err != nil {
 		t.Fatal(err)
 	}
 	if LoadState().FailPolicy != "closed" {

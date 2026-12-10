@@ -30,6 +30,7 @@ var (
 	ExportSyncDocument      = appstate.ExportSyncDocument
 	ApplySyncSettings       = appstate.ApplySyncSettings
 	ThreatPrefsFromSettings = appstate.ThreatPrefsFromSettings
+	reviewSyncSettings      = appstate.ReviewSyncSettings
 
 	normalizePolicyProfile      = appstate.NormalizePolicyProfile
 	appstateNormalizeFailPolicy = appstate.NormalizeFailPolicy
