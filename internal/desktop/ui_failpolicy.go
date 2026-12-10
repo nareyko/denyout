@@ -100,6 +100,9 @@ func (a *App) pushFailPolicy(live bool) error {
 	if !live || !protectstate.ValidFailPolicy(string(policy)) || hostguard.ElevateDisabledByEnv() {
 		return nil
 	}
+	if helper.managed() {
+		return a.pushManagedFailPolicy(policy)
+	}
 	st, err := hostguard.HelperSetFailPolicy(policy)
 	if err != nil {
 		if errors.Is(err, hostguard.ErrHelperUnavailable) {
@@ -127,4 +130,19 @@ func (a *App) refreshFailHelper() {
 	a.mu.Lock()
 	a.failHelper = &st
 	a.mu.Unlock()
+}
+
+// pushManagedFailPolicy changes the helper's policy; "open" needs administrator rights.
+func (a *App) pushManagedFailPolicy(policy protectstate.FailPolicy) error {
+	err := helper.change([]string{"fail=" + string(policy)})
+	if errors.Is(err, hostguard.ErrNotAuthorized) {
+		if st, serr := helper.status(); serr == nil {
+			a.adoptPolicy(st.Policy)
+		}
+	}
+	if err != nil {
+		return err
+	}
+	a.refreshFailHelper()
+	return nil
 }

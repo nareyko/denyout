@@ -100,7 +100,7 @@ func (a *App) addTimedDeny(host, reason string, d time.Duration) {
 	LogBlock("timed_deny", map[string]any{"host": host, "reason": reason, "until": exp})
 }
 
-func (a *App) addTimedAllow(host string, d time.Duration) {
+func (a *App) addTimedAllow(host string, d time.Duration) error {
 	exp := time.Now().Add(d).UTC().Format(time.RFC3339)
 	h := strings.ToLower(strings.TrimSpace(host))
 	a.mu.Lock()
@@ -117,7 +117,7 @@ func (a *App) addTimedAllow(host string, d time.Duration) {
 	_ = SaveState(st)
 	LogBlock("timed_allow", map[string]any{"host": host, "until": exp})
 	// Timed only — never persist into AlwaysAllowHosts (that made "15 minutes" permanent).
-	_ = a.applyLiveAllows(host)
+	return a.applyLiveAllows(host)
 }
 
 // liveAllowHostsLocked returns permanent + still-active timed allow hosts.

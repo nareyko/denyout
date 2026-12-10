@@ -1,14 +1,17 @@
 package diag
 
 import (
+	"bytes"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/pem"
 	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 	"time"
 
+	"github.com/nareyko/denyout/internal/hostguard"
 	"github.com/nareyko/denyout/internal/proxy"
 )
 
@@ -28,6 +31,11 @@ func SelfCheck(caDir string, expectCA bool) []Check {
 	}
 	_, crtErr := os.Stat(crtPath)
 	_, keyErr := os.Stat(keyPath)
+	if crtErr == nil && keyErr != nil {
+		if checks, ok := helperCAChecks(crtPath); ok {
+			return checks
+		}
+	}
 	if crtErr != nil || keyErr != nil {
 		c := Check{ID: "ca", Name: "CA files"}
 		if expectCA {
@@ -151,4 +159,33 @@ func osTrustCheck(leaf tls.Certificate) Check {
 	}
 	c.Status, c.Detail = OK, "the system trust store accepts certificates minted by DenyOut"
 	return c
+}
+
+// helperCACert is the certificate of the CA the Linux protection helper holds.
+var helperCACert = hostguard.ManagedCACert
+
+// helperCAChecks covers the Linux setup where the key stays with the protection helper:
+// the user's directory has only a copy of the certificate. ok is false when crtPath is
+// not that copy.
+func helperCAChecks(crtPath string) ([]Check, bool) {
+	own, err1 := os.ReadFile(crtPath)
+	helpers, err2 := os.ReadFile(helperCACert)
+	if err1 != nil || err2 != nil || !bytes.Equal(own, helpers) {
+		return nil, false
+	}
+	checks := []Check{{ID: "ca", Name: "CA files", Status: OK,
+		Detail: "certificate present; its key is held by the protection helper"}}
+	block, _ := pem.Decode(own)
+	if block == nil {
+		return append(checks, caBroken("CA certificate", "certificate is unreadable")), true
+	}
+	ca, err := x509.ParseCertificate(block.Bytes)
+	if err != nil || !ca.IsCA {
+		return append(checks, caBroken("CA certificate", "certificate is unreadable or not a CA")), true
+	}
+	if now := time.Now(); now.After(ca.NotAfter) || now.Before(ca.NotBefore) {
+		return append(checks, caBroken("CA certificate", "not valid now (expired, or check the computer clock)")), true
+	}
+	return append(checks, Check{ID: "ca_valid", Name: "CA certificate", Status: OK,
+		Detail: "valid until " + ca.NotAfter.UTC().Format("2006-01-02")}), true
 }

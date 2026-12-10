@@ -71,7 +71,7 @@ type App struct {
 	status             string
 	protect            *exec.Cmd    // advanced process wrap
 	session            *run.Session // session-mode in-process proxy
-	proxyd             *exec.Cmd    // computer-mode transparent proxy subprocess
+	proxyd             *exec.Cmd    // computer-mode proxy subprocess (Linux: placeholder, see managed.go)
 	proxyPort          int
 	failHelper         *hostguard.FailPolicyStatus // helper's last report of the effective fail policy
 	wizardURL          string                      // only set when WebUI is enabled
@@ -79,17 +79,19 @@ type App struct {
 	controlToken       string                      // required by the Ask IPC server
 	asks               *askFlight
 	wraps              map[string]*wrapProc
-	threats            *threatlists.Store // Book C cache (shared across Protect restarts)
-	updateHTTP         *http.Client       // optional; tests inject; nil -> default
-	accountHTTP        *http.Client       // optional; tests inject for account API
-	uiReadyOnce        sync.Once          // Wails: catch-up Protect restore after decision UI mounts
-	lastAutostartCheck time.Time          // throttle login-entry repair while UI polls
-	legacySessionNote  string             // one-shot Home notice after clearing ScopeSession on restore
-	presence           presence           // Away / idle / lock (notify-presence wave)
-	undoOffer          *undoOffer         // in-app Undo (Pass 29; no OS Undo button)
-	tamper             *tamperInfo        // unacknowledged suspicious helper change (tamper.go)
-	tamperInit         bool               // tamperMark is set for this Protect session
-	tamperMark         int64              // newest audit event ts already judged
+	threats            *threatlists.Store       // Book C cache (shared across Protect restarts)
+	updateHTTP         *http.Client             // optional; tests inject; nil -> default
+	accountHTTP        *http.Client             // optional; tests inject for account API
+	uiReadyOnce        sync.Once                // Wails: catch-up Protect restore after decision UI mounts
+	lastAutostartCheck time.Time                // throttle login-entry repair while UI polls
+	legacySessionNote  string                   // one-shot Home notice after clearing ScopeSession on restore
+	presence           presence                 // Away / idle / lock (notify-presence wave)
+	undoOffer          *undoOffer               // in-app Undo (Pass 29; no OS Undo button)
+	tamper             *tamperInfo              // unacknowledged suspicious helper change (tamper.go)
+	tamperInit         bool                     // tamperMark is set for this Protect session
+	tamperMark         int64                    // newest audit event ts already judged
+	managedMu          sync.Mutex               // one helper operation at a time (managed.go)
+	managedSeen        *hostguard.ManagedStatus // helper's last report; guarded by managedMu
 }
 
 func applyNotifyPrefs(st State) {
@@ -142,6 +144,7 @@ func (a *App) Bootstrap(ctx context.Context) error {
 	a.normalizePersistedState()
 	a.clearLegacySessionScope()
 	a.reconcileAutostart()
+	a.attachManagedProtection()
 
 	needSetup := a.opts.ForceSetup || !a.state.SetupDone
 	if needSetup && a.opts.WebUI {
@@ -175,6 +178,7 @@ func (a *App) Bootstrap(ctx context.Context) error {
 	a.startTimedRulesWorker(ctx)
 	a.startThreatPollWorker(ctx)
 	a.startTamperWatch(ctx)
+	a.startManagedWatch(ctx)
 
 	if a.opts.WebUI {
 		opts := a.opts

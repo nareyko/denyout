@@ -82,21 +82,7 @@ func (a *App) handleControlAsk(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"host required"}`, 400)
 		return
 	}
-	a.mu.Lock()
-	a.lastDeny = host
-	a.state.LastDenyHost = host
-	a.state.LastDenyProcess = ""
-	st := a.state
-	a.mu.Unlock()
-	_ = SaveState(st)
-
-	action := a.coalescedAsk(host, reason)
-	switch action {
-	case "once":
-		_ = a.allowHostOnce(host)
-	case "always":
-		_ = a.persistAlwaysHostFrom(host, "ask")
-	}
+	action := a.askAndApply(host, reason)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]string{"action": action, "host": host})
 }
@@ -130,48 +116,70 @@ func (a *App) handleControlDenyEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	doNotify := body.Notify == nil || *body.Notify
-	redURL := strings.TrimSpace(body.URL)
 	if body.Host != "" {
-		summary := notify.HumanReasons(body.Reasons)
-		a.mu.Lock()
-		a.lastDeny = body.Host
-		a.state.LastDenyHost = body.Host
-		a.state.LastDenySummary = summary
-		a.state.LastDenyURL = redURL
-		a.state.LastDenyProcess = ""
-		ask := a.state.AskMode
-		profile := normalizePolicyProfile(a.state.PolicyProfile)
-		st := a.state
-		a.mu.Unlock()
-		_ = SaveState(st)
-		a.logPolicyDeny("proxyd", body.Host, body.Reasons, redURL, "")
-		hostNotAllowed := false
-		for _, rsn := range body.Reasons {
-			if rsn == "host_not_allowed" {
-				hostNotAllowed = true
-				break
-			}
-		}
-		safeDesktop := profile == PolicyProfileBrowse && !ask
-		if isIPLiteral(body.Host) {
-			if doNotify {
-				if a.asks == nil {
-					a.asks = newAskFlight()
-				}
-				a.asks.notifyIPBlocked(body.Host)
-			}
-		} else if doNotify && !(ask && hostNotAllowed) {
-			if safeDesktop && isClearPostBlock(body.Reasons) {
-				go a.handlePostBlockDeny(body.Host, body.Reasons, redURL)
-			} else if isClearPostBlock(body.Reasons) {
-				// Agents-only / wraps: same hard-block decision dialog as Safe desktop.
-				go a.handlePostBlockDeny(body.Host, body.Reasons, redURL)
-			}
-			// Non-clear denies: History / Home only (no passive OS toast).
-		}
+		a.noteDeny(body.Host, body.Reasons, strings.TrimSpace(body.URL), doNotify)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = fmt.Fprint(w, `{"ok":true}`)
+}
+
+// askAndApply records the blocked host, asks the user about it and applies the answer.
+func (a *App) askAndApply(host, reason string) string {
+	a.mu.Lock()
+	a.lastDeny = host
+	a.state.LastDenyHost = host
+	a.state.LastDenyProcess = ""
+	st := a.state
+	if a.asks == nil {
+		a.asks = newAskFlight()
+	}
+	a.mu.Unlock()
+	_ = SaveState(st)
+
+	action := a.coalescedAsk(host, reason)
+	switch action {
+	case "once":
+		_ = a.allowHostOnce(host)
+	case "always":
+		_ = a.persistAlwaysHostFrom(host, "ask")
+	}
+	return action
+}
+
+// noteDeny records a request the proxy blocked and shows it when doNotify is set.
+func (a *App) noteDeny(host string, reasons []string, redURL string, doNotify bool) {
+	summary := notify.HumanReasons(reasons)
+	a.mu.Lock()
+	a.lastDeny = host
+	a.state.LastDenyHost = host
+	a.state.LastDenySummary = summary
+	a.state.LastDenyURL = redURL
+	a.state.LastDenyProcess = ""
+	ask := a.state.AskMode
+	st := a.state
+	a.mu.Unlock()
+	_ = SaveState(st)
+	a.logPolicyDeny("proxyd", host, reasons, redURL, "")
+	hostNotAllowed := false
+	for _, rsn := range reasons {
+		if rsn == "host_not_allowed" {
+			hostNotAllowed = true
+			break
+		}
+	}
+	if isIPLiteral(host) {
+		if doNotify {
+			a.mu.Lock()
+			if a.asks == nil {
+				a.asks = newAskFlight()
+			}
+			a.mu.Unlock()
+			a.asks.notifyIPBlocked(host)
+		}
+	} else if doNotify && !(ask && hostNotAllowed) && isClearPostBlock(reasons) {
+		// Hard-block decision dialog. Non-clear denies: History / Home only.
+		go a.handlePostBlockDeny(host, reasons, redURL)
+	}
 }
 
 func (a *App) persistAlwaysHostFrom(host, source string) error {

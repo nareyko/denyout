@@ -1,12 +1,14 @@
 package desktop
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/nareyko/denyout/internal/appstate"
+	"github.com/nareyko/denyout/internal/hostguard"
 
 	"github.com/nareyko/denyout/internal/notify"
 )
@@ -264,7 +266,9 @@ func (a *App) applyHardBlockDecisionProfile(profileID, host, reason, action stri
 				})
 				break
 			}
-			a.addTimedAllow(host, d)
+			if err := a.addTimedAllow(host, d); errors.Is(err, hostguard.ErrNotAuthorized) {
+				break // stays blocked
+			}
 			a.allowHostOnRunningWraps(host)
 			a.emitAllowUndoBanner(host, fmt.Sprintf("Allowed %s for a while", host), func() {
 				_ = a.UIRemoveTimedAllow(host)

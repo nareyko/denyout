@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -17,6 +18,9 @@ import (
 )
 
 func (a *App) startComputer() error {
+	if helper.managed() {
+		return a.startComputerManaged()
+	}
 	a.mu.Lock()
 	if a.session != nil || a.proxyd != nil {
 		// Idempotent: restore/retry while already running is OK (not a failure).
@@ -401,7 +405,9 @@ func (a *App) allowHostOnce(host string) error {
 		return nil
 	}
 	// proxyd has no ephemeral AllowOnce IPC — use a 1h timed allow (not permanent Always).
-	a.addTimedAllow(host, time.Hour)
+	if err := a.addTimedAllow(host, time.Hour); err != nil {
+		return err
+	}
 	LogBlock("allow_once", map[string]any{"host": host, "scope": "timed_1h", "source": "ui"})
 	return nil
 }
@@ -430,7 +436,10 @@ func (a *App) enableComputerFromTray() error {
 	st := a.state
 	a.mu.Unlock()
 	_ = SaveState(st)
-	if err := a.startComputer(); err != nil {
+	if err := a.startComputer(); errors.Is(err, hostguard.ErrNotAuthorized) {
+		a.clearProtectPause()
+		return err // on, with the settings that were already authorised
+	} else if err != nil {
 		fmt.Fprintf(os.Stderr, "denyout desktop: %v\n", err)
 		a.setStatus("Needs admin")
 		a.mu.Lock()
@@ -541,7 +550,9 @@ func (a *App) stopProtectionFromTray() {
 	if !ok {
 		return // user cancelled — leave protection on
 	}
-	a.stopProtection()
+	if err := a.stopProtectionErr(); err != nil {
+		return // not authorised: protection stays on, nothing to pause
+	}
 	a.applyProtectPauseChoice(choice)
 	// Intentional Off: no OS nag - Home/tray show status.
 }
@@ -641,7 +652,9 @@ func (a *App) restartActiveProtector() error {
 	a.mu.Unlock()
 	switch scope {
 	case ScopeComputer:
-		if err := a.startComputer(); err != nil {
+		if err := a.startComputer(); errors.Is(err, hostguard.ErrNotAuthorized) {
+			return err // still protected, change not made
+		} else if err != nil {
 			fmt.Fprintf(os.Stderr, "denyout desktop: restart computer failed: %v - staying Off\n", err)
 			a.mu.Lock()
 			a.state.ProtectionOn = false
@@ -660,7 +673,9 @@ func (a *App) restartActiveProtector() error {
 		// Session is not a user-facing restore target after UX v2.
 		return a.startSession()
 	default:
-		if err := a.startComputer(); err != nil {
+		if err := a.startComputer(); errors.Is(err, hostguard.ErrNotAuthorized) {
+			return err
+		} else if err != nil {
 			a.mu.Lock()
 			a.state.ProtectionOn = false
 			a.state.ComputerEnabled = false

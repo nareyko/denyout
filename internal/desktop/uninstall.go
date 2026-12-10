@@ -3,6 +3,7 @@ package desktop
 import (
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -180,6 +181,10 @@ func printUninstallVerification(keepConfig bool) {
 		check(os.IsNotExist(err), "no /etc/ssl/certs/denyout.pem")
 		_, err = os.Stat("/etc/systemd/system/denyout-hostguard.service")
 		check(os.IsNotExist(err), "no denyout-hostguard.service unit")
+		_, err = os.Stat(hostguard.ManagedCACert)
+		check(os.IsNotExist(err), "no protection helper data")
+		_, err = user.Lookup(hostguard.ProxyUser)
+		check(err != nil, "no "+hostguard.ProxyUser+" system user")
 	}
 	if !keepConfig {
 		cfg := filepath.Dir(StatePath())
