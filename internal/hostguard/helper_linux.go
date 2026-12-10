@@ -32,6 +32,7 @@ var (
 	lastApplyMu   sync.Mutex
 	lastApplySpec Spec
 	lastApplyOK   bool
+	lastApplyGen  uint64 // guarded by lastApplyMu: counts successful applies
 )
 
 const (

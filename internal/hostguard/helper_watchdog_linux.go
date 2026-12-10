@@ -37,7 +37,8 @@ var wdFx = watchdogEffects{
 // the "state file says blocked" flag.
 type helperWatchdog struct {
 	w       *watchdog
-	blocked bool // state file says "blocked" (closed policy, proxy down)
+	blocked bool   // state file says "blocked" (closed policy, proxy down)
+	gen     uint64 // the apply that this memory belongs to
 }
 
 // runWatchdog probes the proxy port from the last successful Apply and keeps the
@@ -60,12 +61,19 @@ func runWatchdog(ctx context.Context) {
 func (h *helperWatchdog) tick() {
 	w := h.w
 	lastApplyMu.Lock()
-	spec, ok := lastApplySpec, lastApplyOK
+	spec, ok, gen := lastApplySpec, lastApplyOK, lastApplyGen
 	lastApplyMu.Unlock()
 	if !ok || spec.ProxyPort <= 0 {
 		w.reset() // Protect Off: forget any "degraded" memory
 		h.blocked = false
 		return
+	}
+	if gen != h.gen {
+		// Applied again since the last tick: judge the proxy afresh, so that one that
+		// is down is reported again.
+		w.reset()
+		h.blocked = false
+		h.gen = gen
 	}
 	// The policy is re-read every tick: a live change (fail-policy verb, apply with
 	// fail=, or an env var) takes effect within ~2s without restarting the helper.
@@ -87,6 +95,14 @@ func (h *helperWatchdog) tick() {
 
 // steadyState keeps the state file honest when no edge fired.
 func (h *helperWatchdog) steadyState(up bool) {
+	helperOpMu.Lock()
+	defer helperOpMu.Unlock()
+	lastApplyMu.Lock()
+	stale := lastApplyGen != h.gen
+	lastApplyMu.Unlock()
+	if stale {
+		return // an apply landed since the probe; the next tick looks again
+	}
 	switch {
 	case !up && h.w.proxyDown() && h.w.closed() && !h.blocked:
 		h.blocked = true
@@ -104,9 +120,9 @@ func (h *helperWatchdog) actOnEdge(edge string, spec Spec, up bool) {
 	w := h.w
 	helperOpMu.Lock()
 	lastApplyMu.Lock()
-	cur, still, tunOwns := lastApplySpec, lastApplyOK, tunSuppressed
+	cur, still, tunOwns, gen := lastApplySpec, lastApplyOK, tunSuppressed, lastApplyGen
 	lastApplyMu.Unlock()
-	if !still || cur.ProxyPort != spec.ProxyPort {
+	if !still || cur.ProxyPort != spec.ProxyPort || gen != h.gen {
 		helperOpMu.Unlock()
 		w.reset()
 		return

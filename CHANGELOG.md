@@ -22,6 +22,8 @@
 - **Changed: protection stays on without the app.** The helper runs the proxy, restores protection after a reboot, and ends temporary allows on time.
 - **Changed: the proxy log is `/var/log/denyout/audit.jsonl`.** The desktop copies it into your History.
 - New: `denyout-cli hostctl policy` shows or changes what is enforced.
+- Fixed: after an upgrade, the app could keep reporting "Protection is degraded" although the new helper was filtering.
+- Fixed: confirmation dialogs no longer say that no password is needed right before one is asked.
 
 ### All platforms
 

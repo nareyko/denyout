@@ -4,6 +4,7 @@ package hostguard
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -20,13 +21,14 @@ func stubWatchdog(t *testing.T, applied bool, tunOwns bool) *wdRec {
 	rec := &wdRec{up: true}
 	oldFx := wdFx
 	lastApplyMu.Lock()
-	oldSpec, oldOK, oldTun := lastApplySpec, lastApplyOK, tunSuppressed
+	oldSpec, oldOK, oldTun, oldGen := lastApplySpec, lastApplyOK, tunSuppressed, lastApplyGen
 	lastApplySpec, lastApplyOK, tunSuppressed = Spec{ProxyPort: 18443, AllowQUIC: false}, applied, tunOwns
+	lastApplyGen = 0 // matches a new helperWatchdog
 	lastApplyMu.Unlock()
 	t.Cleanup(func() {
 		wdFx = oldFx
 		lastApplyMu.Lock()
-		lastApplySpec, lastApplyOK, tunSuppressed = oldSpec, oldOK, oldTun
+		lastApplySpec, lastApplyOK, tunSuppressed, lastApplyGen = oldSpec, oldOK, oldTun, oldGen
 		lastApplyMu.Unlock()
 	})
 	wdFx = watchdogEffects{
@@ -63,6 +65,40 @@ func TestWatchdogFailSoftDegradeAndRecover(t *testing.T) {
 	h.tick()
 	if got := rec.take(); got != "apply:tcp=redir,state:protected" {
 		t.Fatalf("recover: %s", got)
+	}
+}
+
+// A successful apply replaces an earlier "degraded" report, and a proxy that is down
+// after it is reported again.
+func TestWatchdogStartsOverAfterApply(t *testing.T) {
+	rec := stubWatchdog(t, true, false)
+	calls := stubFx(t)
+	setApplied(Spec{ProxyPort: 18443}, true)
+	h := &helperWatchdog{w: &watchdog{}}
+	rec.up = false
+	for range watchdogThreshold {
+		h.tick()
+	}
+	if got := rec.take(); got != "remove,state:degraded proxy_down,fired" {
+		t.Fatalf("degrade: %s", got)
+	}
+	if _, err := executeHelperRequest(Request{Verb: "apply", UID: 1000}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(*calls, "markProtected") {
+		t.Fatalf("calls %v", *calls)
+	}
+	rec.up = true
+	h.tick()
+	if got := rec.take(); got != "" || h.w.isDegraded() {
+		t.Fatalf("after apply: %q", got)
+	}
+	rec.up = false
+	for range watchdogThreshold {
+		h.tick()
+	}
+	if got := rec.take(); got != "remove,state:degraded proxy_down,fired" {
+		t.Fatalf("a real failure after apply: %s", got)
 	}
 }
 

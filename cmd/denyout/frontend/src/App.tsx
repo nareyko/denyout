@@ -1312,13 +1312,10 @@ export default function App() {
                 ? "Quit turns off Agents only and stops My agents wraps. Everyday browsing was already unprotected. Cancel keeps DenyOut running."
                 : "Quit turns off protection and stops My agents wraps. Cancel keeps DenyOut running."}
         {snap?.helper_ok &&
-        (snap?.mode === "safe" ||
-          snap?.mode === "session" ||
-          snap?.mode === "agents" ||
-          snap?.protection_on) ? (
+        (snap?.mode === "safe" || snap?.mode === "agents") ? (
           <>
             {" "}
-            No password this time — the DenyOut helper is installed.
+            Your system will ask for an administrator password.
           </>
         ) : null}
       </p>

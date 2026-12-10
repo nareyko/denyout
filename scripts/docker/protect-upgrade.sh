@@ -33,7 +33,8 @@ check "installed $OLD_TAG" sh -c "$CLI version | grep -q '${OLD_TAG#v}'"
 as_owner mkdir -p "$CA"
 as_owner env DENYOUT_POLICY_PROFILE=browse "$CLI" hostctl proxyd --port $PORT --ca-dir "$CA" >/tmp/proxyd.log 2>&1 &
 for _ in $(seq 1 80); do ss -ltn | grep -q ":$PORT" && break; sleep 0.1; done
-"$CLI" hostctl apply --port $PORT --ca "$CA/ca.crt" --uid 1000 --no-elevate >/tmp/old-apply.log 2>&1
+# As the desktop does: through the helper, so that its watchdog follows the proxy.
+as_owner "$CLI" hostctl apply --port $PORT --ca "$CA/ca.crt" --uid 1000 >/tmp/old-apply.log 2>&1
 # The old release grants its proxy a file capability; apply again after the proxy
 # restarts so that it runs with it, as on a real installation.
 pkill -f '[h]ostctl proxyd'; sleep 0.5
@@ -47,6 +48,11 @@ old_fp=$(openssl x509 -noout -fingerprint -in "$CA/ca.crt" 2>/dev/null || true)
 
 echo "--- upgrade"
 pkill -f '[h]ostctl proxyd'   # what install.sh does
+# The old helper notices and reports that. The new one must not keep showing it.
+STATE=/run/denyout-hostguard.state
+for _ in $(seq 1 30); do grep -q '^degraded' $STATE 2>/dev/null && break; sleep 1; done
+check "old helper reports degraded once its proxy is stopped" grep -q '^degraded' $STATE
+echo "     helper state: $(cat $STATE 2>/dev/null || echo none)"
 install -o 1000 -g 1000 -m 755 /new/denyout-cli "$CLI.new" && mv "$CLI.new" "$CLI"
 if [ "$UPGRADE_PATH" = server ]; then
   check "release-notes command" "$CLI" hostctl apply --uid 1000 --no-elevate
@@ -61,6 +67,7 @@ check "it is the new one" sh -c "$CLI hostctl caps | grep -q sep1"
 check "proxy runs as denyout-proxy" test "$(ps -o user:32= -p "$(pgrep -f '[h]ostctl managed-proxy')" | tr -d ' ')" = denyout-proxy
 refuse "old proxy is gone" pgrep -f '[h]ostctl proxyd'
 check "rules present" nft list table inet denyout
+check "state reports protected" grep -q '^protected' $STATE
 refuse "no packet-mark exemption left" sh -c 'nft list table inet denyout | grep -q "meta mark"'
 refuse "old file capability removed" sh -c "getcap $CLI /usr/lib/denyout/denyout-cli /usr/local/bin/denyout-cli 2>/dev/null | grep -q cap_"
 refuse "old approved-CA files removed" sh -c 'ls /var/lib/denyout/trusted_ca.*'
@@ -70,6 +77,10 @@ new_fp=$(openssl x509 -noout -fingerprint -in /var/lib/denyout/ca.crt 2>/dev/nul
 check "a new CA was created (the old key was readable by the user)" test -n "$new_fp" -a "$new_fp" != "$old_fp"
 check "system trust store has the new CA" test "$(openssl x509 -noout -fingerprint -in /usr/local/share/ca-certificates/denyout.crt)" = "$new_fp"
 refuse "user cannot turn it off" as_owner "$CLI" hostctl remove --uid 1000
+
+sleep 8   # several watchdog ticks
+check "state still reports protected" grep -q '^protected' $STATE
+echo "     helper state: $(cat $STATE 2>/dev/null || echo none)"
 
 echo "--- uninstall"
 if [ "$UPGRADE_PATH" = server ]; then

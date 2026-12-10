@@ -327,7 +327,7 @@ func ProtectConfirmText(helperOK bool) (title, body string) {
 	title = "Turn on Protect computer?"
 	if helperOK {
 		body = "DenyOut will set system network rules.\n\n" +
-			"Your system should not ask for a password (helper already installed).\n\n" +
+			"The helper is already installed. Your system asks for a password only if this makes protection less strict.\n\n" +
 			"Continue?"
 		return title, body
 	}

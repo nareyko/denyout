@@ -14,7 +14,14 @@ import (
 	"github.com/nareyko/denyout/internal/protectstate"
 )
 
+// hostguardHelperOK reports whether Protect can be turned on without installing a
+// helper. A helper left by an earlier release does not count: replacing it needs a
+// password.
 func hostguardHelperOK() bool {
+	if helper.managed() {
+		_, err := helper.status()
+		return err == nil
+	}
 	return hostguard.HelperAvailable()
 }
 

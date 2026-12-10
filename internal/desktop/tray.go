@@ -8,7 +8,6 @@ import (
 
 	"github.com/gogpu/systray"
 
-	"github.com/nareyko/denyout/internal/hostguard"
 	"github.com/nareyko/denyout/internal/notify"
 	"github.com/nareyko/denyout/internal/protectstate"
 )
@@ -19,7 +18,7 @@ func (a *App) trayEnableProtectComputer() {
 		a.RequestOpenUI("enable-protect")
 		return
 	}
-	title, body := ProtectConfirmText(hostguard.HelperAvailable())
+	title, body := ProtectConfirmText(hostguardHelperOK())
 	if dialogToolkitAvailable() {
 		if !nativeConfirm(title, body, "Continue", "Cancel") {
 			return

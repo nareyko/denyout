@@ -282,7 +282,7 @@ func (a *App) offerProtectNativeOnLaunch() {
 		return
 	}
 	LogEvent("launch_offer_protect", map[string]any{"shell": "native"})
-	title, body := ProtectConfirmText(hostguard.HelperAvailable())
+	title, body := ProtectConfirmText(hostguardHelperOK())
 	if !dialogToolkitAvailable() {
 		LogEvent("launch_offer_protect_skipped", map[string]any{"shell": "native", "reason": "no_dialog"})
 		return

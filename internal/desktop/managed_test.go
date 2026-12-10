@@ -65,6 +65,24 @@ func newManagedApp(t *testing.T) *App {
 	return a
 }
 
+// A helper that cannot answer (none, or one from an earlier release) means turning
+// Protect on will ask for a password, so the confirmation must not say otherwise.
+func TestHelperOKNeedsACurrentHelper(t *testing.T) {
+	useFakeHelper(t, &fakeHelper{})
+	if !hostguardHelperOK() {
+		t.Fatal("current helper")
+	}
+	helper.status = func() (hostguard.ManagedStatus, error) {
+		return hostguard.ManagedStatus{}, hostguard.ErrHelperUnavailable
+	}
+	if hostguardHelperOK() {
+		t.Fatal("outdated helper reported as ready")
+	}
+	if _, body := ProtectConfirmText(hostguardHelperOK()); !strings.Contains(body, "will ask for a password") {
+		t.Fatal(body)
+	}
+}
+
 func TestManagedAttachShowsWhatTheHelperEnforces(t *testing.T) {
 	f := &fakeHelper{st: hostguard.ManagedStatus{Enabled: true, Port: 4567,
 		Policy: hostguard.Policy{Profile: "agent", Allow: []string{"ok.example"}, FailClosed: true}}}

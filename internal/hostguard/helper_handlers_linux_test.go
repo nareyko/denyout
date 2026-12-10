@@ -47,6 +47,7 @@ func stubFx(t *testing.T) *[]string {
 		remove:        func(Spec) error { rec("remove"); return nil },
 		teardown:      func(Spec) error { rec("teardown"); return nil },
 		clearApplied:  func() { rec("clearApplied") },
+		markProtected: func() { rec("markProtected") },
 		persist:       func(Spec) { rec("persist") },
 		setFailPolicy: func(p protectstate.FailPolicy) { rec("failPolicy:" + string(p)) },
 		quicStats:     func() (QUICDropStats, error) { rec("quicStats"); return QUICDropStats{}, nil },
@@ -83,7 +84,7 @@ func TestExecuteApplySequence(t *testing.T) {
 	if err != nil || got != "OK quic1 capin1 pcap1 sep1 port=18443" {
 		t.Fatalf("got %q, %v", got, err)
 	}
-	want := "savePolicy,prepareCA,startProxy,stopTun,apply,failPolicy:closed,persist"
+	want := "savePolicy,prepareCA,startProxy,stopTun,apply,markProtected,failPolicy:closed,persist"
 	if strings.Join(*calls, ",") != want {
 		t.Fatalf("calls %v want %s", *calls, want)
 	}
@@ -91,6 +92,25 @@ func TestExecuteApplySequence(t *testing.T) {
 	defer lastApplyMu.Unlock()
 	if lastApplySpec.ProxyPort != 18443 || lastApplySpec.ProxyUID != 987 || lastApplySpec.UID != 1000 || lastApplySpec.CACert != "/managed.crt" || !lastApplyOK {
 		t.Fatalf("spec = %+v ok=%v", lastApplySpec, lastApplyOK)
+	}
+}
+
+// A failed apply must leave whatever was reported before.
+func TestFailedApplyDoesNotReportProtected(t *testing.T) {
+	for name, breakIt := range map[string]func(){
+		"proxy": func() { fx.startProxy = func(Policy) (int, int, error) { return 0, 0, errors.New("no proxy") } },
+		"rules": func() { fx.apply = func(Spec) error { return errors.New("nft") } },
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls := stubFx(t)
+			breakIt()
+			if _, err := executeHelperRequest(Request{Verb: "apply", UID: 1000}); err == nil {
+				t.Fatal("apply succeeded")
+			}
+			if slices.Contains(*calls, "markProtected") {
+				t.Fatalf("calls %v", *calls)
+			}
+		})
 	}
 }
 

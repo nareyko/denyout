@@ -31,6 +31,7 @@ type helperEffects struct {
 	remove        func(Spec) error
 	teardown      func(Spec) error
 	clearApplied  func()
+	markProtected func()
 	persist       func(Spec)
 	setFailPolicy func(protectstate.FailPolicy)
 	quicStats     func() (QUICDropStats, error)
@@ -54,6 +55,7 @@ var fx = helperEffects{
 	remove:        Remove,
 	teardown:      Teardown,
 	clearApplied:  clearApplied,
+	markProtected: func() { writeHelperState("protected") },
 	persist:       persistHelperState,
 	setFailPolicy: SetFailPolicy,
 	quicStats:     ReadQUICDropStats,
@@ -205,7 +207,11 @@ func enableProtect(p Policy, owner int) (int, error) {
 	lastApplySpec = spec
 	lastApplyOK = true
 	tunSuppressed = false
+	lastApplyGen++
 	lastApplyMu.Unlock()
+	// The proxy is up and the rules are in: replace whatever an earlier proxy, or an
+	// earlier release of the helper, last reported. The watchdog starts over.
+	fx.markProtected()
 	fx.setFailPolicy(failPolicyOf(p))
 	fx.persist(spec)
 	if p.TUN {
