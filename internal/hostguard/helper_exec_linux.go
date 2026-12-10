@@ -62,9 +62,9 @@ type helperHandler func(req Request, spec Spec) (string, error)
 // (plain "OK") and re-elevate once.
 const replyQuic1 = "OK quic1"
 
-// replyApply also tells clients the helper uses only the approved CA; a client that does
-// not see the tag asks for the helper to be reinstalled.
-const replyApply = replyQuic1 + " " + CapCAPin
+// replyApply also carries the tags a current client requires from apply; a client that
+// does not see them asks for the helper to be reinstalled.
+const replyApply = replyQuic1 + " " + CapCAPin + " " + CapProxyCap
 
 // helperHandlers maps exactly the verbs of the closed table in helper_proto.go
 // (see TestHelperHandlersMatchVerbTable). A verb without a handler is refused.
@@ -101,7 +101,7 @@ func handleCaps(Request, Spec) (string, error) {
 	if p, e := SelfExe(); e == nil {
 		exe = filepath.Base(p)
 	}
-	return FormatCapsReply(exe, CapQUIC, CapTUN, CapVPN, CapFailPolicy, CapAudit, CapCAPin), nil
+	return FormatCapsReply(exe, CapQUIC, CapTUN, CapVPN, CapFailPolicy, CapAudit, CapCAPin, CapProxyCap), nil
 }
 
 func handleAuditTail(req Request, _ Spec) (string, error) {

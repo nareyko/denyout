@@ -13,10 +13,13 @@ const (
 	CapCaps = "caps1" // helper understands the caps verb itself
 	// CapCAPin: the helper uses only the administrator-approved CA.
 	CapCAPin = "capin1"
+	// CapProxyCap: the helper's own binary carries no file capability, and the proxy
+	// serves redirected traffic only.
+	CapProxyCap = "pcap1"
 )
 
 // RequiredProtectCaps are the minimum tags Protect On expects after refresh.
-var RequiredProtectCaps = []string{CapQUIC, CapTUN, CapCAPin}
+var RequiredProtectCaps = []string{CapQUIC, CapTUN, CapCAPin, CapProxyCap}
 
 // CapsReply is a parsed OK caps … line.
 type CapsReply struct {

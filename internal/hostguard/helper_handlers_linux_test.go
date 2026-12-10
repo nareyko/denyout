@@ -60,7 +60,7 @@ func TestExecuteApplySequence(t *testing.T) {
 	t.Cleanup(func() { lastApplyMu.Lock(); lastApplySpec, lastApplyOK = old, oldOK; lastApplyMu.Unlock() })
 
 	got, err := executeHelperRequest(Request{Verb: "apply", Port: 18443, UID: 1000, AllowQUIC: true, FailPolicy: "closed"})
-	if err != nil || got != "OK quic1 capin1" {
+	if err != nil || got != "OK quic1 capin1 pcap1" {
 		t.Fatalf("got %q, %v", got, err)
 	}
 	want := "approvedCA,stopTun,apply,failPolicy:closed,persist"

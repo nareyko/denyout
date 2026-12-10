@@ -99,8 +99,12 @@ func checkHelperReply(verb, resp string) error {
 	}
 	// An outdated helper does not send the tag: report it unavailable so the caller
 	// elevates, which reinstalls it.
-	if verb == "apply" && !slices.Contains(strings.Fields(resp), CapCAPin) {
-		return fmt.Errorf("%w: helper is outdated (lacks %s)", ErrHelperUnavailable, CapCAPin)
+	if verb == "apply" {
+		for _, tag := range []string{CapCAPin, CapProxyCap} {
+			if !slices.Contains(strings.Fields(resp), tag) {
+				return fmt.Errorf("%w: helper is outdated (lacks %s)", ErrHelperUnavailable, tag)
+			}
+		}
 	}
 	return nil
 }

@@ -37,6 +37,10 @@ func (s *Server) isClosed() bool {
 
 func (s *Server) handleTransparent(conn net.Conn) {
 	defer conn.Close()
+	// Config.Transparent is what makes upstream dials skip the redirect rules.
+	if s.cfg.Transparent && !admitTransparent(conn) {
+		return
+	}
 	_ = conn.SetDeadline(time.Now().Add(15 * time.Second))
 
 	// The reader starts on the raw conn (TLS keeps its own deadline handling). For plain
