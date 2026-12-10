@@ -286,8 +286,7 @@ func InstallHelper(ownerUID int) error {
 	if err := os.WriteFile(helperOwnerFile, []byte(strconv.Itoa(ownerUID)+"\n"), 0o644); err != nil {
 		return err
 	}
-	// Also install polkit action if packaged beside repo / next to binary.
-	_ = installPolkitAction(exe)
+	_ = installPolkitAction()
 
 	unit := fmt.Sprintf(`[Unit]
 Description=DenyOut hostguard helper (passwordless restore)
@@ -319,33 +318,18 @@ WantedBy=multi-user.target
 	return nil
 }
 
-func installPolkitAction(exe string) error {
-	_ = exe
-	dst := "/usr/share/polkit-1/actions/com.denyout.hostctl.policy"
-	if _, err := os.Stat(dst); err == nil {
-		return nil
-	}
-	// Prefer contrib next to source; else embed minimal policy.
-	candidates := []string{
-		"contrib/polkit/com.denyout.hostctl.policy",
-	}
-	if exe, err := os.Executable(); err == nil {
-		candidates = append(candidates, filepath.Join(filepath.Dir(exe), "com.denyout.hostctl.policy"))
-	}
-	var body []byte
-	for _, c := range candidates {
-		if b, err := os.ReadFile(c); err == nil {
-			body = b
-			break
-		}
-	}
-	if len(body) == 0 {
-		body = []byte(`<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+// polkitActionPath is a variable so tests can redirect it.
+var polkitActionPath = "/usr/share/polkit-1/actions/com.denyout.hostctl.policy"
+
+// polkitPolicy is the only content installed as the DenyOut polkit action. It is kept
+// identical to contrib/polkit/com.denyout.hostctl.policy (checked by a test).
+const polkitPolicy = `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <policyconfig>
   <action id="com.denyout.hostctl">
-    <description>DenyOut hostguard</description>
+    <description>DenyOut hostguard (transparent redirect + CA)</description>
     <message>Authentication is required to turn DenyOut computer protection on or off</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
@@ -354,10 +338,21 @@ func installPolkitAction(exe string) error {
     </defaults>
   </action>
 </policyconfig>
-`)
+`
+
+// installPolkitAction writes the built-in policy, replacing any different content left
+// by an earlier install.
+func installPolkitAction() error {
+	if cur, err := os.ReadFile(polkitActionPath); err == nil && string(cur) == polkitPolicy {
+		return nil
 	}
-	_ = os.MkdirAll(filepath.Dir(dst), 0o755)
-	return os.WriteFile(dst, body, 0o644)
+	if err := os.MkdirAll(filepath.Dir(polkitActionPath), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(polkitActionPath, []byte(polkitPolicy), 0o644); err != nil {
+		return err
+	}
+	return os.Chmod(polkitActionPath, 0o644)
 }
 
 // UninstallHelper stops and removes the helper unit (must be root).
