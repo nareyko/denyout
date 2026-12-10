@@ -377,7 +377,7 @@ WantedBy=multi-user.target
 	privexec.Best("systemctl", "enable", helperUnitName)
 	if err := privexec.Run("systemctl", "restart", helperUnitName); err != nil {
 		// Fallback: run serve in background if systemd unavailable (dev containers).
-		stopUnmanagedHelper()
+		stopUnmanagedHelpers()
 		cmd := exec.Command(exe, "hostctl", "helper-serve")
 		cmd.Stdout = nil
 		cmd.Stderr = nil
@@ -405,21 +405,42 @@ func waitForHelper(timeout time.Duration) error {
 	}
 }
 
-// stopUnmanagedHelper ends a helper that was started without systemd, found through the
-// socket it serves.
-func stopUnmanagedHelper() {
-	c, err := net.Dial("unix", helperSockPath)
-	if err != nil {
-		return
+// stopUnmanagedHelpers ends helpers that were started without systemd. Earlier releases
+// could leave more than one running, so they are found by their command line.
+func stopUnmanagedHelpers() {
+	var pids []int
+	dirs, _ := filepath.Glob("/proc/[0-9]*")
+	for _, d := range dirs {
+		pid, err := strconv.Atoi(filepath.Base(d))
+		if err != nil || pid <= 1 || pid == os.Getpid() {
+			continue
+		}
+		cmdline, err := os.ReadFile(d + "/cmdline")
+		if err != nil || !isHelperCmdline(cmdline) {
+			continue
+		}
+		if st, err := os.Stat(d); err != nil || st.Sys().(*syscall.Stat_t).Uid != 0 {
+			continue
+		}
+		if syscall.Kill(pid, syscall.SIGTERM) == nil {
+			pids = append(pids, pid)
+		}
 	}
-	cred := peerCred(c)
-	_ = c.Close()
-	if cred.OK && cred.UID == 0 && cred.PID > 1 && cred.PID != os.Getpid() {
-		_ = syscall.Kill(cred.PID, syscall.SIGTERM)
-		for i := 0; i < 50 && syscall.Kill(cred.PID, 0) == nil; i++ {
+	for _, pid := range pids {
+		for i := 0; i < 50 && syscall.Kill(pid, 0) == nil; i++ {
 			time.Sleep(100 * time.Millisecond)
 		}
 	}
+}
+
+// isHelperCmdline matches "<path>/denyout[-cli] hostctl helper-serve".
+func isHelperCmdline(b []byte) bool {
+	args := strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00")
+	if len(args) != 3 || args[1] != "hostctl" || args[2] != "helper-serve" {
+		return false
+	}
+	name := filepath.Base(args[0])
+	return name == "denyout-cli" || name == "denyout"
 }
 
 // polkitActionPath is a variable so tests can redirect it.
@@ -470,13 +491,15 @@ func UninstallHelper() error {
 		return ErrNeedsAdmin
 	}
 	privexec.Best("systemctl", "disable", helperUnitName)
-	if servingHelper {
-		managedProxy.Stop()
-	} else {
-		// Stopping the service also stops the proxy and removes the rules.
-		privexec.Best("systemctl", "stop", helperUnitName)
-		stopUnmanagedHelper()
-	}
+	// Stopping the service also stops the proxy and removes the rules.
+	privexec.Best("systemctl", "stop", helperUnitName)
+	stopUnmanagedHelpers()
+	removeHelperFiles()
+	return nil
+}
+
+// removeHelperFiles deletes everything the helper created.
+func removeHelperFiles() {
 	_ = removeRedirect(Spec{})
 	_ = trustStore.Remove()
 	for _, p := range []string{helperUnitPath, helperSockPath, helperStateFile, polkitActionPath} {
@@ -491,11 +514,14 @@ func UninstallHelper() error {
 		}
 	}
 	privexec.Best("systemctl", "daemon-reload")
-	if servingHelper {
-		// Last: this ends the process when the helper uninstalls itself.
-		privexec.Best("systemctl", "stop", "--no-block", helperUnitName)
-	}
-	return nil
+}
+
+// uninstallSelf is UninstallHelper inside the helper process: everything is removed
+// before the caller gets its reply. The caller then ends the process.
+func uninstallSelf() {
+	privexec.Best("systemctl", "disable", helperUnitName)
+	managedProxy.Stop()
+	removeHelperFiles()
 }
 
 // ServeHelper runs the root unix-socket server.
@@ -571,8 +597,9 @@ func ServeHelper() error {
 		}
 		go func() {
 			if handleHelperConn(c, owner) {
-				_ = UninstallHelper()
 				_ = ln.Close()
+				// Last: ends this process if systemd runs it.
+				privexec.Best("systemctl", "stop", "--no-block", helperUnitName)
 			}
 		}()
 	}
@@ -611,8 +638,6 @@ func handleHelperConn(c net.Conn, ownerUID int) (uninstall bool) {
 	}
 	lowers := helperRequestLowers(req)
 	reply, xerr := executeHelperRequest(req)
-	helperOpMu.Unlock()
-	_, _ = c.Write([]byte(encodeReply(req, reply, xerr)))
 	result, reason := AuditOK, ""
 	switch {
 	case errors.Is(xerr, ErrAuthorizationRequired):
@@ -622,7 +647,13 @@ func handleHelperConn(c net.Conn, ownerUID int) (uninstall bool) {
 	}
 	recordHelperAudit(time.Now(), req, peer, result, reason, lowers)
 	// Teardown is part of uninstall: leave no service, account or files behind.
-	return xerr == nil && (req.Verb == "teardown" || req.Verb == "uninstall-helper")
+	uninstall = xerr == nil && (req.Verb == "teardown" || req.Verb == "uninstall-helper")
+	if uninstall {
+		uninstallSelf() // still holding the lock: nothing else may recreate files
+	}
+	helperOpMu.Unlock()
+	_, _ = c.Write([]byte(encodeReply(req, reply, xerr)))
+	return uninstall
 }
 
 // helperRequestLowers evaluates requestLowers against the state before the request runs.
