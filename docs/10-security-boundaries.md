@@ -29,7 +29,7 @@ DenyOut **must not** claim that it:
 
 ### WebSocket
 
-In the Browse profile (policy mode `blocklist`) DenyOut checks the opening request of a WebSocket (host, port, address, URL, headers) and then copies bytes both ways without inspecting them. A program on this computer can send any data, including secrets and canaries, inside the frames to any host Browse allows. In every other mode (`enforce`, `ask`, `audit`) the upgrade is refused, so an agent confined to **Agents only** or `run` gets no unscanned channel this way. Each relay is recorded in the audit log with the reason `websocket_uninspected`; the number of bytes and the time it closed are not recorded.
+In the Browse profile (policy mode `blocklist`) DenyOut checks the opening request of a WebSocket (host, port, address, URL, headers) and then copies bytes both ways without inspecting them. A program on this computer can send any data, including secrets and canaries, inside the frames to any host Browse allows. In every other mode (`enforce`, `ask`, `audit`) the upgrade is refused, so an agent confined to **Agents only** or `run` gets no unscanned channel this way. At most 256 relays are open at once; further ones are closed at once. Each relay is recorded in the audit log with the reason `websocket_uninspected`; the number of bytes and the time it closed are not recorded.
 
 ### Residual limits added by the 2026-11 review
 

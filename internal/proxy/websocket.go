@@ -126,12 +126,16 @@ func (a *activityWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// maxRelays bounds the open relays, so one program cannot use up the proxy's file
+// descriptors and take the web down with it.
+const maxRelays = 256
+
 // trackRelay registers a relay so Close can end it (hijacked and transparent connections
 // are invisible to http.Server.Shutdown). ok is false once the server is closing.
 func (s *Server) trackRelay(closeFn func()) (untrack func(), ok bool) {
 	s.relayMu.Lock()
 	defer s.relayMu.Unlock()
-	if s.relaysClosed {
+	if s.relaysClosed || len(s.relays) >= maxRelays {
 		return nil, false
 	}
 	if s.relays == nil {
