@@ -3,33 +3,35 @@
   <head>
     <meta charset="utf-8" />
     <title>DenyOut toasts — UX preview</title>
+    <link rel="stylesheet" href="/src/styles/tokens.css" />
     <style>
       body {
         margin: 0;
         padding: 1.5rem;
-        font-family: "IBM Plex Sans", system-ui, sans-serif;
-        background: #e8ecf0;
-        color: #1a2430;
+        font-family: var(--font);
+        background: #ebebec;
+        color: #020f22;
       }
       .grid { display: grid; gap: 1rem; max-width: 420px; }
       .toast {
         background: #fff;
-        border-radius: 10px;
-        box-shadow: 0 8px 24px rgba(20, 30, 40, 0.12);
+        border-radius: var(--r-tip);
+        box-shadow: 0 8px 24px rgba(3, 28, 63, 0.14);
         padding: 0.9rem 1rem;
       }
       .toast h2 { margin: 0 0 0.4rem; font-size: 0.95rem; }
       .toast p { margin: 0.25rem 0; font-size: 0.9rem; white-space: pre-wrap; }
       .actions { display: flex; gap: 0.4rem; margin-top: 0.75rem; }
       .actions button {
-        border: 1px solid #c5ced6;
-        background: #f7f9fb;
-        border-radius: 6px;
+        border: 1px solid #031c3f;
+        background: #fff;
+        color: #031c3f;
+        border-radius: var(--r-btn);
         padding: 0.35rem 0.65rem;
         cursor: pointer;
       }
-      .actions .primary { background: #1a5cff; color: #fff; border-color: #1a5cff; }
-      .label { font-size: 11px; text-transform: uppercase; color: #5c6b7a; letter-spacing: 0.04em; }
+      .actions .primary { background: #334003; color: #fff; border-color: #334003; }
+      .label { font-size: 11px; text-transform: uppercase; color: #34373d; letter-spacing: 0.04em; }
     </style>
   </head>
   <body>
