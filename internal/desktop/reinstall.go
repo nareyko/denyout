@@ -30,8 +30,8 @@ func stopPreviousUnix(selfPID int) {
 	if err != nil {
 		// Best-effort fallbacks. Avoid pkill -x denyout: that also kills
 		// concurrent `denyout uninstall` and recreates the stacked-uninstall race.
-		_ = exec.Command("pkill", "-f", `denyout-cli[[:space:]]+desktop`).Run()
-		_ = exec.Command("pkill", "-f", `denyout-cli[[:space:]]+hostctl[[:space:]]+proxyd`).Run()
+		_ = exec.Command("pkill", "-f", `^([^ ]*/)?denyout-cli[[:space:]]+desktop`).Run()
+		_ = exec.Command("pkill", "-f", `^([^ ]*/)?denyout-cli[[:space:]]+hostctl[[:space:]]+proxyd`).Run()
 		return
 	}
 	for _, pid := range matchDenyoutPIDs(string(out), selfPID) {
@@ -97,45 +97,46 @@ func waitUntilPreviousGone(selfPID int, budget time.Duration) {
 	}
 }
 
+// isDenyoutDesktopOrProxyd reports whether args (one `ps` command line) is a running
+// DenyOut tray, window or user proxy. Only the program being run counts: a path that
+// ends in /denyout among the arguments (an editor or a shell working in such a folder)
+// must never get that process killed.
 func isDenyoutDesktopOrProxyd(args string) bool {
-	parts := strings.Fields(strings.ToLower(args))
-	// `certutil ... -n DenyOut CA` has "denyout" as a word of its own.
-	if len(parts) > 0 && filepath.Base(parts[0]) == "certutil" {
+	parts := strings.Fields(strings.ToLower(joinSpacedProgram(args)))
+	if len(parts) == 0 {
 		return false
 	}
-	for i, p := range parts {
-		base := filepath.Base(p)
-		// Strip occasional argv noise (e.g. "denyout:").
-		base = strings.Trim(base, ":")
-		base = strings.TrimSuffix(base, ".exe")
-		// Wails GUI binary is named exactly "denyout".
-		if base == "denyout" {
-			// Never kill a concurrent uninstall — stacked uninstalls would
-			// SIGKILL each other and leave nft redirects half-torn-down.
-			if hasUninstallSubcommand(parts, i) {
-				return false
-			}
-			return true
-		}
-		if base != "denyout-cli" {
-			continue
-		}
-		if i+1 >= len(parts) {
-			continue
-		}
-		next := parts[i+1]
-		if next == "uninstall" {
-			return false
-		}
-		if next == "desktop" {
-			return true
-		}
-		// `denyout-cli hostctl proxyd ...`
-		if next == "hostctl" && i+2 < len(parts) && parts[i+2] == "proxyd" {
-			return true
-		}
+	base := filepath.Base(parts[0])
+	// Strip occasional argv noise (e.g. "denyout:").
+	base = strings.Trim(base, ":")
+	base = strings.TrimSuffix(base, ".exe")
+	// Wails GUI binary is named exactly "denyout".
+	if base == "denyout" {
+		// Never kill a concurrent uninstall — stacked uninstalls would
+		// SIGKILL each other and leave nft redirects half-torn-down.
+		return !hasUninstallSubcommand(parts, 0)
 	}
-	return false
+	if base != "denyout-cli" || len(parts) < 2 {
+		return false
+	}
+	if parts[1] == "desktop" {
+		return true
+	}
+	// `denyout-cli hostctl proxyd ...`
+	return parts[1] == "hostctl" && len(parts) > 2 && parts[2] == "proxyd"
+}
+
+// joinSpacedProgram removes the spaces from our own install directory at the start of
+// args, so a program under such a directory still reads as one word.
+func joinSpacedProgram(args string) string {
+	dir := DefaultInstallDir()
+	if !strings.Contains(dir, " ") {
+		return args
+	}
+	if rest, ok := strings.CutPrefix(args, dir+string(filepath.Separator)); ok {
+		return rest
+	}
+	return args
 }
 
 // hasUninstallSubcommand reports argv like `denyout uninstall` / `denyout.exe uninstall`.

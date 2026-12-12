@@ -309,14 +309,14 @@ mkdir -p "$INSTALL_DIR"
 # leaves the redirect rules in place for ~10 s; then the helper watchdog applies the fail
 # policy (default: rules removed, web works WITHOUT protection). Tell the user at the end.
 PROTECT_WAS_ON=""
-if command -v pgrep >/dev/null 2>&1 && pgrep -f '[d]enyout-cli[[:space:]]+hostctl[[:space:]]+proxyd' >/dev/null 2>&1; then
+if command -v pgrep >/dev/null 2>&1 && pgrep -f '^([^ ]*/)?denyout-cli[[:space:]]+hostctl[[:space:]]+proxyd' >/dev/null 2>&1; then
   PROTECT_WAS_ON=1
   echo "denyout install: Protect this computer is On; the upgrade stops its proxy for a moment" >&2
 fi
 if command -v pkill >/dev/null 2>&1; then
   pkill -x denyout 2>/dev/null || true
-  pkill -f '[d]enyout-cli[[:space:]]+desktop' 2>/dev/null || true
-  pkill -f '[d]enyout-cli[[:space:]]+hostctl[[:space:]]+proxyd' 2>/dev/null || true
+  pkill -f '^([^ ]*/)?denyout-cli[[:space:]]+desktop' 2>/dev/null || true
+  pkill -f '^([^ ]*/)?denyout-cli[[:space:]]+hostctl[[:space:]]+proxyd' 2>/dev/null || true
   sleep 0.4 || true
 fi
 

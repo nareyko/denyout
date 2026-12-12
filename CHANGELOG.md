@@ -5,6 +5,7 @@
 - Fixed: dialogs taller than the window (Your setup, Jump to, New agent) ran off both edges with their buttons out of reach. Dialogs now fit the window and scroll, with the buttons kept in view.
 - Changed: Your setup shows where you stand and folds the longer explanation away.
 - Fixed: on first run, choosing Protect computer closed the chooser instead of showing what it changes and asking you to confirm.
+- Fixed (Linux, macOS): installing or updating DenyOut could close unrelated programs. Any process with a file or folder named `denyout` among its arguments (an editor, a shell, a git command) was taken for an old copy of DenyOut and ended. Only DenyOut's own programs are stopped now.
 
 ## 0.5.1 - New design and protection service updates (2026-12-12)
 
