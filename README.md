@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/brand/logo.svg" alt="DenyOut logo" width="96" height="96"></p>
+
 # DenyOut
 
 **Free seatbelt for your laptop or AI agents: Protect this computer (outbound web while On) or wrap one process - secret-looking URLs and unsafe destinations blocked.**
