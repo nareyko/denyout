@@ -425,6 +425,27 @@ export function Settings({
  <div className="stack">
  {err ? <p className="warn-box">{err}</p> : msg ? <p className="muted">{msg}</p> : null}
 
+ <div className="settings-head">
+ <div className="tabs" role="tablist">
+ <button
+ type="button"
+ role="tab"
+ className={tab === "basic" ? "tab active" : "tab"}
+ aria-selected={tab === "basic"}
+ onClick={() => setTab("basic")}
+ >
+ Basic
+ </button>
+ <button
+ type="button"
+ role="tab"
+ className={tab === "advanced" ? "tab active" : "tab"}
+ aria-selected={tab === "advanced"}
+ onClick={() => setTab("advanced")}
+ >
+ Advanced
+ </button>
+ </div>
  <div className="toolbar">
  <input
  className="settings-find"
@@ -497,26 +518,6 @@ export function Settings({
  }}
  />
  </div>
-
- <div className="tabs" role="tablist">
- <button
- type="button"
- role="tab"
- className={tab === "basic" ? "tab active" : "tab"}
- aria-selected={tab === "basic"}
- onClick={() => setTab("basic")}
- >
- Basic
- </button>
- <button
- type="button"
- role="tab"
- className={tab === "advanced" ? "tab active" : "tab"}
- aria-selected={tab === "advanced"}
- onClick={() => setTab("advanced")}
- >
- Advanced
- </button>
  </div>
 
  {findQ && !findHitsBasic && !findHitsAdvanced ? (

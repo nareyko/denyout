@@ -1,3 +1,4 @@
+import logoWhite from "./assets/brand/logo-white.svg";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AwayDigestModal } from "./components/AwayDigestModal";
 import { confirmModalOpen } from "./components/ConfirmModal";
@@ -900,7 +901,9 @@ export default function App() {
  return (
  <div className="app">
  <nav className="nav">
- <div className="brand">DenyOut</div>
+ <div className="brand">
+ <img src={logoWhite} alt="DenyOut" width="144" height="42" />
+ </div>
  <button
  className={route === "home" ? "active" : ""}
  onClick={() => {
@@ -957,6 +960,7 @@ export default function App() {
  </nav>
  <div className="main">
  <header className="topbar">
+ <div className="status-pills">
  <span className={pillClass}>{pillLabel}</span>
  {snap?.threat_lists_warn && !snap?.problems_alert ? (
  <span className="pill warn" title="Threat lists need a refresh">
@@ -981,10 +985,12 @@ export default function App() {
  ) : route !== "home" && statusText && statusText !== "Protected" ? (
  <span className="muted">{statusText}</span>
  ) : null}
- <span style={{ flex: 1 }} />
- <button className="btn subtle" onClick={() => void refreshSnap()} title="Refresh">
+ </div>
+ <div className="status-end">
+ <button className="refresh" onClick={() => void refreshSnap()} title="Refresh">
  Refresh
  </button>
+ </div>
  </header>
  <div className="content">
  {setupPending && deferOnboarding ? (
