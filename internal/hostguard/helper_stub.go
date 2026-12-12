@@ -61,3 +61,7 @@ func helperAuditTail(n int) (AuditTail, error) {
 	_ = n
 	return AuditTail{}, ErrHelperUnavailable
 }
+
+func isInstalledCopy(string) bool { return false }
+
+func binaryRevision(string) (int, error) { return 0, ErrUnsupported }

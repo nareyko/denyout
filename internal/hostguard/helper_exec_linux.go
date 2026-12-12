@@ -169,7 +169,7 @@ func handleCaps(Request, Spec) (string, error) {
 	if p, e := SelfExe(); e == nil {
 		exe = filepath.Base(p)
 	}
-	return FormatCapsReply(exe, CapQUIC, CapTUN, CapVPN, CapFailPolicy, CapAudit, CapCAPin, CapProxyCap, CapSeparate), nil
+	return FormatCapsReply(exe, CapQUIC, CapTUN, CapVPN, CapFailPolicy, CapAudit, CapCAPin, CapProxyCap, CapSeparate, RevisionTag(HelperRevision)), nil
 }
 
 func handleAuditTail(req Request, _ Spec) (string, error) {

@@ -332,13 +332,17 @@ func InstallHelper(ownerUID int) error {
 	if err != nil {
 		return err
 	}
+	guardUIDs := handoverUIDs(ownerUID) // before the owner file is rewritten below
 	acc, err := ensureProxyAccount(ownerUID)
 	if err != nil {
 		return err
 	}
 	// Never point a root service at a binary an unprivileged user can replace.
-	exe, err := installHelperBinary(self)
-	if err != nil {
+	// Never replace a newer helper with this older one either.
+	exe := helperBinary()
+	if rev := installedRevision(); rev > HelperRevision {
+		fmt.Fprintf(os.Stderr, "denyout: keeping the installed helper (revision %d is newer than %d)\n", rev, HelperRevision)
+	} else if exe, err = installHelperBinary(self); err != nil {
 		return err
 	}
 	if err := prepareManagedDirs(acc, ownerUID); err != nil {
@@ -376,6 +380,8 @@ WantedBy=multi-user.target
 	}
 	privexec.Best("systemctl", "daemon-reload")
 	privexec.Best("systemctl", "enable", helperUnitName)
+	// Protect is on: keep web traffic blocked while the helper is replaced.
+	guarded := protectRulesActive() && installHandoverGuard(guardUIDs) == nil
 	if err := privexec.Run("systemctl", "restart", helperUnitName); err != nil {
 		// Fallback: run serve in background if systemd unavailable (dev containers).
 		stopUnmanagedHelpers()
@@ -385,7 +391,23 @@ WantedBy=multi-user.target
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		_ = cmd.Start()
 	}
-	return waitForHelper(handOverTimeout)
+	err = waitForHelper(handOverTimeout)
+	// The new helper has restored Protect (or applied the fail policy) before it
+	// answers. If it never answers, traffic stays blocked only under fail closed.
+	if guarded && (err == nil || !fx.loadPolicy().FailClosed) {
+		removeHandoverGuard()
+	}
+	return err
+}
+
+// handoverUIDs are the accounts whose traffic the hand-over must keep blocked: the one
+// protected now and the new owner.
+func handoverUIDs(ownerUID int) []int {
+	uids := []int{ownerUID}
+	if cur := installedOwner(); cur > 0 && cur != ownerUID {
+		uids = append(uids, cur)
+	}
+	return uids
 }
 
 // handOverTimeout bounds the wait for a freshly (re)started helper.
@@ -499,6 +521,7 @@ func UninstallHelper() error {
 // removeHelperFiles deletes everything the helper created.
 func removeHelperFiles() {
 	_ = removeRedirect(Spec{})
+	removeHandoverGuard()
 	_ = trustStore.Remove()
 	for _, p := range []string{helperUnitPath, helperSockPath, helperStateFile, polkitActionPath} {
 		_ = os.Remove(p)
@@ -544,6 +567,8 @@ func ServeHelper() error {
 	_ = tun.RemoveVPNEgress()
 	helperOpMu.Lock()
 	reconcileHelperOnStart(owner)
+	// Protect is restored (or the fail policy applies): end an installer's hand-over block.
+	removeHandoverGuard()
 	helperOpMu.Unlock()
 	// On SIGTERM/SIGINT (systemctl stop) remove our rules so a stopped helper
 	// never leaves a REDIRECT to a dead proxy (orphan blackhole).
