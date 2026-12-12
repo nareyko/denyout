@@ -8,7 +8,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$(mktemp -d)"
 docker run --rm -v "$ROOT":/src -v "$OUT":/out -w /src \
   -v denyout-gocache:/go/pkg/mod -v denyout-gobuild:/root/.cache/go-build \
-  -e GOFLAGS=-buildvcs=false golang:1.27.4 bash -c '
+  -e GOFLAGS=-buildvcs=false golang:1.27.5 bash -c '
     go install github.com/fzipp/gocyclo/cmd/gocyclo@latest >/dev/null 2>&1
     go test -count=1 -coverprofile=/out/cover.out ./internal/... ./cmd/denyout-cli/... >/dev/null 2>&1 || true
     go tool cover -func=/out/cover.out > /out/cover.func

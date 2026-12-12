@@ -16,7 +16,7 @@ if [ -z "${DENYOUT_BIN:-}" ]; then
   mkdir -p "$OUT"
   docker run --rm -v "$ROOT:/src" -w /src \
     -v denyout-gocache:/go/pkg/mod -v denyout-gobuild:/root/.cache/go-build \
-    -e CGO_ENABLED=0 golang:1.27.4 \
+    -e CGO_ENABLED=0 golang:1.27.5 \
     sh -c 'go build -buildvcs=false -o /src/.soak-bin/denyout-cli ./cmd/denyout-cli; chown -R '"$(id -u):$(id -g)"' /src/.soak-bin /src'
 fi
 exec docker run --rm --cap-add NET_ADMIN \
