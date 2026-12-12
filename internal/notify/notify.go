@@ -374,7 +374,7 @@ func Emit(kind Kind, title, body string) {
 			return
 		}
 	}
-	if err := beeep.Notify(title, body, ""); err != nil {
+	if err := beeep.Notify(title, body, iconPath()); err != nil {
 		fmt.Fprintf(os.Stderr, "denyout: notification: %v\n", err)
 	}
 }
@@ -432,7 +432,7 @@ func notifySendSoundArgs(kind Kind) []string {
 
 func runNotifySendPlain(kind Kind, title, body string) {
 	expire := ExpireFor(kind)
-	args := []string{"--app-name=DenyOut"}
+	args := append([]string{"--app-name=DenyOut"}, iconArgs()...)
 	if kind == KindProtectFailed {
 		args = append(args, "--urgency=critical")
 	} else {
@@ -509,7 +509,7 @@ func killDenyOutNotifySend() {
 }
 
 func runNotifySendActions(kind Kind, title, body string, wait time.Duration, actions []Action) string {
-	args := []string{"--app-name=DenyOut"}
+	args := append([]string{"--app-name=DenyOut"}, iconArgs()...)
 	if kind == KindProtectFailed {
 		args = append(args, "--urgency=critical")
 	} else {

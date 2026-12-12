@@ -26,6 +26,7 @@ on:
       - scripts/docker/helper-exploits.sh
       - scripts/protect-upgrade-docker-test.sh
       - scripts/docker/protect-upgrade.sh
+      - scripts/docker/protect-upgrade-helper.sh
       - install.sh
 
 permissions:
@@ -77,8 +78,14 @@ jobs:
       - name: Helper exploits / tamper audit on the released binary (D6)
         run: sh scripts/release-security-docker-test.sh "${{ steps.tag.outputs.tag }}" 2>&1 | tee security.log
         shell: bash
-      - name: Upgrade from v0.4.19 with Protect On, to this checkout (D8)
-        run: sh scripts/protect-upgrade-docker-test.sh v0.4.19 2>&1 | tee upgrade.log
+      - name: Upgrade from v0.4.21 with Protect On, to this checkout (D8)
+        env:
+          NEW_TAG: ${{ steps.tag.outputs.tag }}
+        run: sh scripts/protect-upgrade-docker-test.sh v0.4.21 2>&1 | tee upgrade.log
+        shell: bash
+      - name: Upgrade from v0.4.19 (migration to the root helper), to this checkout (D8)
+        if: ${{ !cancelled() }}
+        run: sh scripts/protect-upgrade-docker-test.sh v0.4.19 2>&1 | tee upgrade-migration.log
         shell: bash
       - name: Summary
         if: always()
@@ -86,6 +93,6 @@ jobs:
         run: |
           {
             echo '```'
-            grep -hE '^(FAIL|==.*(passed|failed)|desktop-docker-test|protect-upgrade|security-helper-regression|RESULT .*EXPLOITED)' desktop.log protect.log security.log upgrade.log 2>/dev/null || true
+            grep -hE '^(FAIL|==.*(passed|failed)|desktop-docker-test|protect-upgrade|security-helper-regression|RESULT .*EXPLOITED)' desktop.log protect.log security.log upgrade.log upgrade-migration.log 2>/dev/null || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

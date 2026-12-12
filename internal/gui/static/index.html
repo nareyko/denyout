@@ -59,7 +59,7 @@
       padding: 0.6rem 0.75rem; border-radius: var(--r-btn); border: 1px solid var(--grey);
       background: var(--bg); color: var(--deep);
     }
-    input[type="url"]::placeholder { color: var(--grey-low); }
+    input[type="url"]::placeholder { color: var(--grey); opacity: 0.75; }
     .result {
       margin-top: 0.75rem; font-family: var(--mono); font-size: 0.8rem; color: var(--grey);
       min-height: 1.2em; word-break: break-all;
@@ -88,6 +88,10 @@
       .band-in, main { padding-left: 0.75rem; padding-right: 0.75rem; }
       .panel { padding: 1rem 1.1rem 1.1rem; }
       .actions button, form.check button { flex: 1 1 auto; }
+    }
+    @media (forced-colors: active) {
+      .status, .result.allow, .result.deny { border: 1px solid CanvasText; }
+      .band img { forced-color-adjust: none; background: var(--blue); border-radius: var(--r-btn); }
     }
   </style>
 </head>

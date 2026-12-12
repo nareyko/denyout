@@ -37,6 +37,9 @@
  .secondary:hover { background: var(--light); }
  .ok { color: var(--green); font-weight: 700; }
  .err { color: var(--red); font-weight: 700; }
+ @media (forced-colors: active) {
+ .band img { forced-color-adjust: none; background: var(--blue); border-radius: 8px; }
+ }
  </style>
 </head>
 <body>

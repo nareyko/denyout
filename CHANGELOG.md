@@ -2,7 +2,7 @@
 
 ## Unreleased - New design (0.5.0)
 
-**New look, same app.** Copy, behaviour and settings are unchanged. Includes one security update of a dependency (below). Nothing to do after upgrading.
+**New look, same app.** Copy, behaviour and settings are unchanged. Includes a security update of dependencies: on Linux with Protect on, run one command after upgrading (below).
 
 ### Desktop app
 
@@ -16,9 +16,18 @@
 
 - **The `denyout-cli gui` page** uses the new design, logo and bundled font.
 
+### Icons
+
+- The Windows app and CLI files have the new icon, and so do the Linux autostart entry and notifications.
+
 ### Dependencies
 
 - **Security: Go 1.27.5 and golang.org/x/net 0.64.0 fix GO-2026-7052 in HTTP/2, reachable from the proxy.**
+- **Linux with Protect on:** the upgrade does not replace the protection helper, so the running proxy keeps the old libraries. Run this once after upgrading; your settings stay:
+
+  ```sh
+  sudo "$(command -v denyout-cli)" hostctl apply --uid "$(id -u)" --no-elevate
+  ```
 
 
 ## 0.4.21 - Security release: Linux protection runs as its own user (2026-12-10)

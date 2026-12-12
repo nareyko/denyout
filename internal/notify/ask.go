@@ -62,7 +62,7 @@ func Ask(opts AskOptions) {
 		}
 	}
 
-	if err := beeep.Notify(title, body+"\nUse the DenyOut window to choose.", ""); err != nil {
+	if err := beeep.Notify(title, body+"\nUse the DenyOut window to choose.", iconPath()); err != nil {
 		fmt.Fprintf(os.Stderr, "denyout: notification: %v\n", err)
 	}
 }
@@ -76,8 +76,8 @@ func askNotifySend(title, body string) (AskAction, bool) {
 	if _, err := exec.LookPath("notify-send"); err != nil {
 		return "", false
 	}
-	cmd := exec.Command("notify-send",
-		"--app-name=DenyOut",
+	args := append([]string{"--app-name=DenyOut"}, iconArgs()...)
+	args = append(args,
 		"--urgency=normal",
 		"--expire-time=120000",
 		"--wait",
@@ -88,6 +88,7 @@ func askNotifySend(title, body string) (AskAction, bool) {
 		title,
 		body,
 	)
+	cmd := exec.Command("notify-send", args...)
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
 	if err := cmd.Start(); err != nil {
