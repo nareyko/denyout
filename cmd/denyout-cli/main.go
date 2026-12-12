@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/nareyko/denyout/internal/hostguard"
 	"github.com/nareyko/denyout/internal/tun"
 )
 
@@ -42,7 +43,13 @@ var commands = map[string]func(args []string) int{
 	"doctor":    func(args []string) int { return cmdDoctor(args, os.Stdout, os.Stderr) },
 }
 
-func cmdVersion([]string) int {
+func cmdVersion(args []string) int {
+	// The desktop asks a denyout-cli for its helper revision before it installs it as
+	// the protection service. Older releases ignore the flag and print their version.
+	if len(args) == 1 && args[0] == "--helper-revision" {
+		fmt.Println(hostguard.RevisionTag(hostguard.HelperRevision))
+		return 0
+	}
 	fmt.Printf("denyout-cli %s\n", version)
 	return 0
 }
