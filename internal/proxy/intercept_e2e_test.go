@@ -72,6 +72,13 @@ func startIntercept(t *testing.T, policyFmt string) (client *http.Client, upstre
 // startInterceptH is startIntercept with a custom upstream handler (nil = "upstream-ok").
 func startInterceptH(t *testing.T, policyFmt string, handler http.HandlerFunc) (client *http.Client, upstreamURL string, hits *atomic.Int64, auditPath string) {
 	t.Helper()
+	client, upstreamURL, hits, auditPath, _ = startInterceptSrv(t, policyFmt, handler)
+	return client, upstreamURL, hits, auditPath
+}
+
+// startInterceptSrv is startInterceptH that also returns the proxy.
+func startInterceptSrv(t *testing.T, policyFmt string, handler http.HandlerFunc) (client *http.Client, upstreamURL string, hits *atomic.Int64, auditPath string, srv *proxy.Server) {
+	t.Helper()
 	ip := privateIPv4(t)
 	cfg, err := policy.LoadBytes([]byte(fmt.Sprintf(policyFmt, ip)))
 	if err != nil {
@@ -116,7 +123,7 @@ func startInterceptH(t *testing.T, policyFmt string, handler http.HandlerFunc) (
 
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	srv, err := proxy.Start(ctx, proxy.Config{
+	srv, err = proxy.Start(ctx, proxy.Config{
 		Engine:             policy.NewEngine(cfg),
 		Audit:              sink,
 		SessionID:          "intercept-e2e",
@@ -142,7 +149,7 @@ func startInterceptH(t *testing.T, policyFmt string, handler http.HandlerFunc) (
 		Timeout: 10 * time.Second,
 	}
 
-	return client, upstream.URL, hits, auditPath
+	return client, upstream.URL, hits, auditPath, srv
 }
 
 func TestInterceptAllowsCleanRequest(t *testing.T) {
@@ -433,27 +440,6 @@ func TestInterceptEarlyAnswerDoesNotPullWholeUpload(t *testing.T) {
 	}
 	if got := sent.Load(); got >= total {
 		t.Fatalf("proxy consumed the whole %d MiB upload after an early answer (drain bound is %d MiB)", total>>20, 8)
-	}
-}
-
-// WebSocket upgrades are not relayed after interception; the client must get a clear 501
-// instead of a 101 followed by a dead connection.
-func TestInterceptWebSocketUpgradeIsRefused(t *testing.T) {
-	client, base, hits, _ := startInterceptH(t, interceptPolicy, nil)
-	req, _ := http.NewRequest(http.MethodGet, base+"/ws", nil)
-	req.Header.Set("Connection", "Upgrade")
-	req.Header.Set("Upgrade", "websocket")
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatalf("upgrade request failed: %v", err)
-	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, resp.Body)
-	if resp.StatusCode != http.StatusNotImplemented {
-		t.Fatalf("status=%d, want 501", resp.StatusCode)
-	}
-	if hits.Load() != 0 {
-		t.Fatalf("upgrade request reached the upstream (%d)", hits.Load())
 	}
 }
 

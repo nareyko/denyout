@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | `enforce` | Host (and L2 path/method if present) matches allow rules **and** scanners clean | Else | Production default |
 | `audit` | Always (except hard SSRF denies - see below) | Never (except hard SSRF) | Build allowlist |
-| `blocklist` | Always except listed deny hosts / scanner hits | Listed / scanner | Soft posture |
+| `blocklist` | Always except listed deny hosts / scanner hits | Listed / scanner | Soft posture; WebSockets are relayed and their frames are **not inspected** ([D10](10-security-boundaries.md)) |
 | `ask` | Allow rules **or** interactive approval | Deny / timeout | Desktop only |
 
 **Hard denies** (apply in **all** modes including `audit`):

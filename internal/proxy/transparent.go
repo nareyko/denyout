@@ -96,7 +96,7 @@ func (s *Server) handleTransparent(conn net.Conn) {
 		}
 	}
 	_ = ic.SetDeadline(time.Time{}) // from here only the per-read/write idle limit applies
-	s.handleTransparentHTTP(&prefixConn{r: br, Conn: ic}, req, host, port)
+	s.handleTransparentHTTP(&prefixConn{r: br, Conn: ic}, ic, req, host, port)
 }
 
 // switchReader lets the buffered reader move from the raw conn to a wrapped one.
@@ -139,7 +139,9 @@ func (s *Server) serveTransparentTLS(conn net.Conn, host string, port int) {
 	s.serveIntercept(conn, rv, host, port, func() []net.IP { ips, _ := lookupIPs(host); return ips }, start)
 }
 
-func (s *Server) handleTransparentHTTP(conn net.Conn, req *http.Request, host string, port int) {
+// handleTransparentHTTP serves one redirected cleartext request. conn reads through the
+// parsing buffer; ic is the socket under it.
+func (s *Server) handleTransparentHTTP(conn net.Conn, ic *idleConn, req *http.Request, host string, port int) {
 	start := time.Now()
 	ips, _ := lookupIPs(host)
 	raw := req.URL.String()
@@ -179,6 +181,13 @@ func (s *Server) handleTransparentHTTP(conn net.Conn, req *http.Request, host st
 		drainRequestBody(conn, req) // a large upload must still end in a readable 403, not an RST
 		return
 	}
+	websocket := isWebSocketUpgrade(req.Header)
+	if websocket && !s.mayRelayWebSocket(req) {
+		s.logUpgradeRefused(rv, start)
+		writeSimple(conn, http.StatusNotImplemented, upgradeRefusedMsg)
+		drainRequestBody(conn, req)
+		return
+	}
 	// Dial the validated IP (never re-resolve the name: DNS-rebinding TOCTOU).
 	dialIP, derr := safeDialIP(host, ips, s.cfg.Engine.Cfg.AllowPrivate)
 	if derr != nil {
@@ -194,8 +203,9 @@ func (s *Server) handleTransparentHTTP(conn net.Conn, req *http.Request, host st
 	}
 	defer out.Close()
 	// One request per connection: the upstream closes after its response, so io.Copy ends
-	// instead of pinning this goroutine on a keep-alive upstream.
-	req.Close = true
+	// instead of pinning this goroutine on a keep-alive upstream. A WebSocket handshake
+	// keeps its "Connection: Upgrade".
+	req.Close = !websocket
 	upstream := newIdleConn(out, upstreamIdle)
 	if err := req.Write(upstream); err != nil {
 		s.logDecision(rv, policy.Decision{Verdict: "error", Reasons: []string{"upstream_write_failed"}}, start)
@@ -213,6 +223,28 @@ func (s *Server) handleTransparentHTTP(conn net.Conn, req *http.Request, host st
 		return
 	}
 	defer resp.Body.Close()
+	if websocket {
+		if resp.StatusCode == http.StatusSwitchingProtocols {
+			if !isWebSocketUpgrade(resp.Header) {
+				s.logDecision(rv, policy.Decision{Verdict: "error", Reasons: []string{"upstream_read_failed"}}, start)
+				writeSimple(conn, http.StatusBadGateway, "upstream switched to an unexpected protocol\n")
+				return
+			}
+			s.logDecision(rv, d, start)
+			s.logRelay(rv, start)
+			if writeSwitching(conn, resp) != nil {
+				return
+			}
+			liftIdle(ic)
+			liftIdle(upstream)
+			s.relay(
+				relaySide{r: conn, w: ic, halfClose: func() { closeWrite(ic.Conn) }, close: func() { _ = ic.Close() }},
+				relaySide{r: upBuf, w: upstream, halfClose: func() { closeWrite(out) }, close: func() { _ = out.Close() }},
+			)
+			return
+		}
+		resp.Close = true // one request per connection
+	}
 	// A redirect to a denied host loses its Location, as on the HTTPS path.
 	u := *req.URL
 	u.Scheme, u.Host = "http", req.Host
