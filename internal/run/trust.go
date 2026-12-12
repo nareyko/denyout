@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/nareyko/denyout/internal/hostguard"
 )
 
 // caEnvKeys are the variables tools read to find trusted roots. Most of them
@@ -35,7 +37,9 @@ func trustBundle(env []string, sessionCA string) string {
 	for _, e := range env {
 		k, v, _ := strings.Cut(e, "=")
 		for _, want := range caEnvKeys {
-			if k == want && v != "" {
+			// The desktop publishes Protect's own certificate as an extra one
+			// (NODE_EXTRA_CA_CERTS). It is not a root bundle of the user's.
+			if k == want && v != "" && v != hostguard.ManagedCACert {
 				files = append(files, v) // e.g. a corporate root
 			}
 		}

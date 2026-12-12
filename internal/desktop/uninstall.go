@@ -64,6 +64,8 @@ func Uninstall(opts UninstallOptions) error {
 		fmt.Fprintf(os.Stderr, "  (a browser may still trust the %q certificate: remove it in the browser's certificate settings)\n", hostguard.DesktopCANickname)
 	}
 
+	withdrawNodeCA(hostguard.ManagedCACert)
+
 	fmt.Fprintln(os.Stderr, "denyout uninstall: unregistering autostart...")
 	if err := UnregisterAutostart(); err != nil {
 		fmt.Fprintf(os.Stderr, "denyout uninstall: warning: autostart: %v\n", err)

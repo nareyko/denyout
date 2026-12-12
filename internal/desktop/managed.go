@@ -305,6 +305,7 @@ func (a *App) useHelperCA() {
 	a.trustMu.Lock()
 	defer a.trustMu.Unlock()
 	a.trustBrowsersLocked(path)
+	a.setNodeCANote(publishNodeCA(helper.caCert))
 }
 
 // attachManagedProtection takes over what the helper is already doing, which may have
@@ -317,7 +318,12 @@ func (a *App) attachManagedProtection() {
 	defer a.managedMu.Unlock()
 	st, err := helper.status()
 	if err != nil {
-		return // not installed yet, or from an earlier release: Protect On installs it
+		// Not installed yet, or from an earlier release: Protect On installs it. With
+		// no certificate at all, it was removed while the desktop was not running.
+		if _, err := os.Stat(helper.caCert); errors.Is(err, os.ErrNotExist) {
+			withdrawNodeCA(helper.caCert)
+		}
+		return
 	}
 	a.managedSeen = &st
 	a.adoptPolicy(st.Policy)

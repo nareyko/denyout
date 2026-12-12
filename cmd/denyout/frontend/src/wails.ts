@@ -159,6 +159,7 @@ export type UISnapshot = {
   threat_lists_warn?: boolean;
   /** Linux: the protection service is older than this app needs. */
   helper_outdated?: boolean;
+  node_ca_note?: string;
   notice?: string;
 };
 
@@ -233,6 +234,7 @@ export type ProblemsView = {
   threat_lists_warn?: boolean;
   /** Linux: the protection service is older than this app needs. */
   helper_outdated?: boolean;
+  node_ca_note?: string;
   log_dir: string;
   audit_path: string;
   status: string;

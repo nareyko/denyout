@@ -76,10 +76,13 @@ func (a *App) syncBrowserTrust() {
 	}
 }
 
-// untrustBrowsers removes the CA from the user's browsers once protection is off.
+// untrustBrowsers removes the CA from the user's browsers, and from what Node tools
+// are told to trust, once protection is off.
 func (a *App) untrustBrowsers() {
 	a.trustMu.Lock()
 	defer a.trustMu.Unlock()
+	withdrawNodeCA(helper.caCert)
+	a.setNodeCANote("")
 	if err := helper.untrust(); err != nil {
 		AppendDesktopLog("WARN browser CA removal (NSS): %v", err)
 	}
