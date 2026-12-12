@@ -1,0 +1,44 @@
+/* Copy of denyout-hq/docs/design/brand/tokens.css plus --orange-ink / --orange-10 (accessibility pairing).
+   DenyOut brand tokens. Source: Figma "DenyOut (Copy)" file pNqBx7RCcwZ8T5sqR7fF3A,
+   page 01_Tokens & Brand (variables read via get_variable_defs on 2026-12-11).
+   Design canvas is 1280x720 with 20px body text; shipped UI uses a 0.8 scale
+   (body 16px) so the app fits real windows. Keep names in sync with Figma. */
+@font-face {
+  font-family: "DM Sans";
+  font-style: normal;
+  font-weight: 100 1000;
+  font-display: swap;
+  src: url("../assets/fonts/dm-sans-latin-wght-normal.woff2") format("woff2");
+}
+:root {
+  /* colour: Figma variable -> token */
+  --bg: #ffffff;            /* BG */
+  --max: #000000;           /* MAX (black) */
+  --deep: #020f22;          /* DEEP: body text */
+  --blue-max: #031c3f;      /* BlueMAX: nav, headings, secondary outline */
+  --light: #d5e5fb;         /* LIGHT: active nav pill, nav text */
+  --grey-max: #34373d;      /* GreyMAX: neutral chip text, Refresh pill */
+  --grey-max-10: #34373d1a; /* GreyMAX 10%: content area, card border */
+  --grey-low: #9ca4b8;      /* GreyLOW: dividers */
+  --green: #334003;         /* Green: primary action, "Protected" */
+  --green-10: #3340031a;
+  --red: #400a03;           /* Red: destructive outline, "Needs attention" */
+  --red-10: #400a031a;
+  --orange: #a66c42;        /* Orange: dots and borders. Text on its tint fails AA (3.84:1), so text uses --orange-ink */
+  --orange-ink: #8a5530;    /* darker orange for text: 5.43:1 on the orange tint, 6.14:1 on white */
+  --orange-10: #a66c421a;
+  --yellow: #a6a242;        /* Yellow */
+  --yellow-10: #a6a2421a;
+  /* shape (design px x 0.8) */
+  --r-card: 24px;   /* 30 */
+  --r-tip: 16px;    /* 20 */
+  --r-btn: 8px;     /* 10 */
+  --r-pill: 999px;  /* 50 */
+  --nav-w: 256px;   /* 320 */
+  /* type */
+  --font: "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --fs-body: 16px;  /* 20 */
+  --fs-h: 24px;     /* 30, weight 800 */
+  --fs-nav: 20px;   /* 25 */
+  --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+}
