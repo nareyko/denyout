@@ -38,16 +38,21 @@ func testPrivateIPv4(t *testing.T) string {
 // SO_MARK, which needs CAP_NET_ADMIN.) It returns the listener address and the upstream host:port.
 func startTransparentHTTP(t *testing.T, handler http.HandlerFunc) (proxyAddr, upstream string, hits *atomic.Int64) {
 	t.Helper()
+	return startTransparentHTTPMode(t, "enforce", handler)
+}
+
+func startTransparentHTTPMode(t *testing.T, mode string, handler http.HandlerFunc) (proxyAddr, upstream string, hits *atomic.Int64) {
+	t.Helper()
 	ip := testPrivateIPv4(t)
 	cfg, err := policy.LoadBytes([]byte(fmt.Sprintf(`
 apiVersion: denyout/v1
 kind: Config
-mode: enforce
+mode: %s
 allow_private: true
 allow_ip_literals: true
 allow:
   - host: %s
-`, ip)))
+`, mode, ip)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,5 +168,55 @@ func TestTransparentHTTPStalledBodyIsCut(t *testing.T) {
 	_, err = io.Copy(io.Discard, c)
 	if ne, ok := err.(net.Error); ok && ne.Timeout() {
 		t.Fatal("proxy kept a stalled client connection open")
+	}
+}
+
+func TestTransparentHTTPWebSocket(t *testing.T) {
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Connection") != "Upgrade" {
+			t.Errorf("Connection=%q", r.Header.Get("Connection"))
+		}
+		c, rw, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			return
+		}
+		defer c.Close()
+		_, _ = io.WriteString(c, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\nhello;")
+		_, _ = io.Copy(c, rw.Reader)
+	}
+	for mode, want := range map[string]int{"blocklist": 101, "enforce": 501, "audit": 501} {
+		t.Run(mode, func(t *testing.T) {
+			proxyAddr, up, hits := startTransparentHTTPMode(t, mode, handler)
+			c, err := net.Dial("tcp", proxyAddr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+			fmt.Fprintf(c, "GET /ws HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\nearly;", up)
+			br := bufio.NewReader(c)
+			resp, err := http.ReadResponse(br, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.StatusCode != want {
+				t.Fatalf("status=%d, want %d", resp.StatusCode, want)
+			}
+			if want != 101 {
+				if hits.Load() != 0 {
+					t.Fatal("refused upgrade reached the upstream")
+				}
+				return
+			}
+			got := make([]byte, len("hello;early;"))
+			if _, err := io.ReadFull(br, got); err != nil || string(got) != "hello;early;" {
+				t.Fatalf("got %q err=%v", got, err)
+			}
+			// A client that half-closes ends the relay.
+			_ = c.(*net.TCPConn).CloseWrite()
+			if _, err := io.Copy(io.Discard, br); err != nil {
+				t.Fatalf("relay not closed: %v", err)
+			}
+		})
 	}
 }

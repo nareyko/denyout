@@ -64,6 +64,12 @@ type Server struct {
 	httpSrv *http.Server
 	mu      sync.Mutex
 	closed  bool
+
+	relayMu      sync.Mutex // open WebSocket relays (see websocket.go)
+	relays       map[*func()]struct{}
+	relaysClosed bool
+	relayIdle    time.Duration // fixed at Start
+	relayLinger  time.Duration
 }
 
 // Start listens and serves in the background.
@@ -82,7 +88,7 @@ func Start(ctx context.Context, cfg Config) (*Server, error) {
 			return nil, err
 		}
 	}
-	s := &Server{cfg: cfg, ln: ln}
+	s := &Server{cfg: cfg, ln: ln, relayIdle: relayIdle, relayLinger: relayLinger}
 	s.httpSrv = &http.Server{
 		Handler:           s,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -131,6 +137,7 @@ func (s *Server) Close() error {
 		return nil
 	}
 	s.closed = true
+	s.closeRelays()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	if s.httpSrv != nil && !s.cfg.Transparent {
@@ -291,7 +298,8 @@ func (s *Server) serveIntercept(conn net.Conn, rv policy.RequestView, host strin
 			drainRequestBody(ic, req)
 			return
 		}
-		if !s.roundTripIntercept(tlsClient, req, host, portN, ips, start) || req.Close {
+		down := downstream{br: br, ic: ic}
+		if !s.roundTripIntercept(tlsClient, down, req, host, portN, ips, start) || req.Close {
 			drainRequestBody(ic, req)
 			return
 		}
@@ -304,12 +312,19 @@ func misdirectedResponse() *http.Response {
 		Header: make(http.Header), Body: io.NopCloser(strings.NewReader("host header does not match tunnel host\n"))}
 }
 
+// downstream is what a WebSocket relay needs of an intercepted client connection beyond
+// its writer: the buffered reader and the idle-limited socket below TLS.
+type downstream struct {
+	br *bufio.Reader
+	ic *idleConn
+}
+
 // roundTripIntercept handles one request on an intercepted connection. It returns
 // true only when a complete upstream response was relayed and the client
 // connection can serve another request. Every deny or error path returns false:
 // the caller then closes the connection, so a client that waits for the end of a
 // "Connection: close" body is released instead of hanging until its own timeout.
-func (s *Server) roundTripIntercept(client io.ReadWriteCloser, req *http.Request, host string, port int, ips []net.IP, start time.Time) bool {
+func (s *Server) roundTripIntercept(client *tls.Conn, down downstream, req *http.Request, host string, port int, ips []net.IP, start time.Time) bool {
 	rawURL := "https://" + host
 	if port != 443 {
 		rawURL = fmt.Sprintf("https://%s:%d", host, port)
@@ -352,11 +367,12 @@ func (s *Server) roundTripIntercept(client io.ReadWriteCloser, req *http.Request
 		writeSimple(client, http.StatusForbidden, redactDenyMsg(d)+"\n")
 		return false
 	}
-	// WebSocket (and other Upgrade) after interception is not relayed: say so instead of
-	// answering 101 and then parsing frames as HTTP (a silently dead connection).
-	if strings.EqualFold(strings.TrimSpace(req.Header.Get("Upgrade")), "websocket") {
+	// A WebSocket is relayed only in blocklist mode. Elsewhere say so instead of answering
+	// 101 and then parsing frames as HTTP (a silently dead connection).
+	websocket := isWebSocketUpgrade(req.Header)
+	if websocket && !s.mayRelayWebSocket(req) {
 		s.logMitmError(rv, "mitm_upgrade_unsupported", start)
-		writeSimple(client, http.StatusNotImplemented, "WebSocket through TLS interception is not supported\n")
+		writeSimple(client, http.StatusNotImplemented, upgradeRefusedMsg)
 		return false
 	}
 
@@ -407,6 +423,7 @@ func (s *Server) roundTripIntercept(client io.ReadWriteCloser, req *http.Request
 	// where the resulting RST also discards unread data).
 	type upResult struct {
 		resp *http.Response
+		buf  *bufio.Reader // may hold bytes that followed a 101
 		err  error
 	}
 	respCh := make(chan upResult, 1)
@@ -416,7 +433,7 @@ func (s *Server) roundTripIntercept(client io.ReadWriteCloser, req *http.Request
 		for rerr == nil && r.StatusCode >= 100 && r.StatusCode < 200 && r.StatusCode != http.StatusSwitchingProtocols {
 			r, rerr = http.ReadResponse(upBuf, outReq) // interim (100/103): the final response follows
 		}
-		respCh <- upResult{r, rerr}
+		respCh <- upResult{r, upBuf, rerr}
 	}()
 	werr := outReq.Write(up)
 	if werr != nil {
@@ -432,6 +449,23 @@ func (s *Server) roundTripIntercept(client io.ReadWriteCloser, req *http.Request
 	_ = up.SetReadDeadline(time.Time{})
 	upResp := res.resp
 	defer upResp.Body.Close()
+	if websocket && upResp.StatusCode == http.StatusSwitchingProtocols {
+		if !isWebSocketUpgrade(upResp.Header) {
+			writeSimple(client, http.StatusBadGateway, "upstream switched to an unexpected protocol\n")
+			return false
+		}
+		s.logRelay(rv, start)
+		if writeSwitching(client, upResp) != nil {
+			return false
+		}
+		liftIdle(down.ic)
+		liftIdle(rawIdle)
+		s.relay(
+			relaySide{r: down.br, w: client, halfClose: func() { _ = client.CloseWrite() }, close: func() { _ = down.ic.Close() }},
+			relaySide{r: res.buf, w: up, halfClose: func() { _ = up.CloseWrite() }, close: func() { _ = raw.Close() }},
+		)
+		return false
+	}
 	s.stripDeniedRedirect(upResp, start)
 	_ = upResp.Write(client)
 	// The connection can serve another request only if the response was length-delimited
@@ -585,9 +619,17 @@ func (s *Server) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, redactDenyMsg(d), http.StatusForbidden)
 		return
 	}
+	websocket := isWebSocketUpgrade(r.Header)
+	if websocket && (u.Scheme != "http" || !s.mayRelayWebSocket(r)) {
+		s.logUpgradeRefused(rv, start)
+		w.Header().Set("Connection", "close")
+		http.Error(w, upgradeRefusedMsg, http.StatusNotImplemented)
+		return
+	}
 	// Pin the dial to the IPs that were just validated (no second DNS lookup, no
 	// HTTP(S)_PROXY from the environment): closes DNS-rebinding SSRF.
 	allowPrivate := s.cfg.Engine.Cfg.AllowPrivate
+	var upConn net.Conn // the dialled socket, for half-closing a WebSocket relay
 	transport := &http.Transport{
 		Proxy:             nil,
 		DisableKeepAlives: true,
@@ -597,7 +639,9 @@ func (s *Server) handleHTTP(w http.ResponseWriter, r *http.Request) {
 				return nil, err
 			}
 			_, p, _ := net.SplitHostPort(addr)
-			return s.dialTCP(net.JoinHostPort(ip.String(), p), 15*time.Second)
+			c, err := s.dialTCP(net.JoinHostPort(ip.String(), p), 15*time.Second)
+			upConn = c
+			return c, err
 		},
 		ResponseHeaderTimeout: 60 * time.Second,
 	}
@@ -612,6 +656,14 @@ func (s *Server) handleHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusSwitchingProtocols {
+		if !websocket || !isWebSocketUpgrade(resp.Header) {
+			http.Error(w, "upstream switched to an unexpected protocol", http.StatusBadGateway)
+			return
+		}
+		s.relayHijacked(w, resp, upConn, rv, start)
+		return
+	}
 	s.stripDeniedRedirect(resp, start)
 	for k, vv := range resp.Header {
 		for _, v := range vv {
@@ -620,6 +672,32 @@ func (s *Server) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(resp.StatusCode)
 	_, _ = io.Copy(w, resp.Body)
+}
+
+// relayHijacked takes over the client connection of a proxy-protocol request whose
+// upstream answered 101.
+func (s *Server) relayHijacked(w http.ResponseWriter, resp *http.Response, upConn net.Conn, rv policy.RequestView, start time.Time) {
+	up, ok := resp.Body.(io.ReadWriteCloser)
+	hj, hok := w.(http.Hijacker)
+	if !ok || !hok {
+		http.Error(w, "upgrade unsupported", http.StatusBadGateway)
+		return
+	}
+	conn, bufrw, err := hj.Hijack()
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	s.logRelay(rv, start)
+	if writeSwitching(conn, resp) != nil {
+		return
+	}
+	// Bytes the client sent right after the handshake are still in the server's buffer.
+	early := io.LimitReader(bufrw.Reader, int64(bufrw.Reader.Buffered()))
+	s.relay(
+		relaySide{r: io.MultiReader(early, conn), w: conn, halfClose: func() { closeWrite(conn) }, close: func() { _ = conn.Close() }},
+		relaySide{r: up, w: up, halfClose: func() { closeWrite(upConn) }, close: func() { _ = up.Close() }},
+	)
 }
 
 func (s *Server) tunnel(client net.Conn, host, port string, ips []net.IP, allowPrivate bool) error {
@@ -680,6 +758,11 @@ func (s *Server) useTLSPassthrough(host string) bool {
 func (s *Server) logMitmError(rv policy.RequestView, reason string, start time.Time) {
 	rv.Inspection = "intercept"
 	s.logDecision(rv, policy.Decision{Verdict: "error", Reasons: []string{reason}}, start)
+}
+
+// logUpgradeRefused is the cleartext counterpart of mitm_upgrade_unsupported.
+func (s *Server) logUpgradeRefused(rv policy.RequestView, start time.Time) {
+	s.logDecision(rv, policy.Decision{Verdict: "error", Reasons: []string{"upgrade_unsupported"}}, start)
 }
 
 func (s *Server) logPassthroughError(rv policy.RequestView, err error, start time.Time) {

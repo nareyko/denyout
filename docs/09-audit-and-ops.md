@@ -56,6 +56,10 @@
 
 Activity UI can filter denials by reason (`host_not_allowed` vs `secret_in_url`).
 
+### WebSocket
+
+In `blocklist` mode an upgrade request logs its normal decision; when the upstream accepts it, a second `allow` event with reason `websocket_uninspected` marks the start of a relay whose frames are not inspected. A refused upgrade is an `error` event with `mitm_upgrade_unsupported` (intercepted HTTPS) or `upgrade_unsupported` (cleartext HTTP).
+
 ### Forbidden by default
 
 Raw `Authorization` values, raw query secrets, request bodies.

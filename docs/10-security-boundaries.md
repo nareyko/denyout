@@ -6,7 +6,7 @@ This document is **normative for marketing, README badges, and sales talk tracks
 
 DenyOut **may** claim that, when used as documented:
 
-1. With **Protect this computer** On (Agent profile), it **default-denies** this user's outbound HTTP/HTTPS except the agent allowlist (or Ask), via transparent redirect into DenyOut - Rule of Two on the egress leg. Browse profile restores allow-web + scanners. 
+1. With **Protect this computer** On (Agent profile), it **default-denies** this user's outbound HTTP/HTTPS except the agent allowlist (or Ask), via transparent redirect into DenyOut - Rule of Two on the egress leg. Browse profile restores allow-web + scanners; the scanners do **not** see inside WebSocket connections there (see §2). 
 2. It **blocks** configured secret-in-URL / canary patterns and hard SSRF/unsafe destinations visible at the configured inspection depth. 
 3. In **Ask** mode (default on for new installs), it **denies unknown hosts** until the user allows once/always. 
 4. For `denyout run` / Advanced wrap, it **default-denies** destinations not on the allowlist (models/agent preset) for that process tree. 
@@ -25,6 +25,11 @@ DenyOut **must not** claim that it:
 5. Replaces IAM, vault, endpoint security, or corporate SWG for all traffic. 
 6. Guarantees integrity of audit logs if the attacker has root on the host. 
 7. Stops exfiltration to an **allowlisted** / allowed-web host when TLS passthrough is used and body scanners cannot see ciphertext.
+8. Inspects WebSocket traffic. **Frame contents are not inspected.**
+
+### WebSocket
+
+In the Browse profile (policy mode `blocklist`) DenyOut checks the opening request of a WebSocket (host, port, address, URL, headers) and then copies bytes both ways without inspecting them. A program on this computer can send any data, including secrets and canaries, inside the frames to any host Browse allows. In every other mode (`enforce`, `ask`, `audit`) the upgrade is refused, so an agent confined to **Agents only** or `run` gets no unscanned channel this way. At most 256 relays are open at once; further ones are closed at once. Each relay is recorded in the audit log with the reason `websocket_uninspected`; the number of bytes and the time it closed are not recorded.
 
 ### Residual limits added by the 2026-11 review
 
@@ -77,6 +82,7 @@ Every request the helper handles that changes something, and every refused reque
 | UDP / DoH / non-HTTP | Residual | Residual | Residual |
 | Secret in body to allowed host, passthrough | Not stopped | Not stopped | Not stopped |
 | Secret in URL, intercept | Stopped | Stopped | Stopped |
+| Secret inside a WebSocket frame | Not stopped in Browse; upgrade refused in Agent profile | Upgrade refused unless the policy is `blocklist` | Upgrade refused unless the policy is `blocklist` |
 | User allowlists attacker / Ask Always | Allowed (user action) | Same | Same |
 | Open-redirect hop1->evil hop2 | Absolute Location re-eval strips hop2 (0.1.9+). Relative/open-fetch proxies on allowlisted hosts remain residual | Same | Same |
 | Agent kills DenyOut / turns Off | Possible | Possible | Hard if RBAC + separate container |

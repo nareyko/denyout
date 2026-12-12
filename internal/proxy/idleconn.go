@@ -45,6 +45,9 @@ func (c *idleConn) SetIdle(d time.Duration) {
 func (c *idleConn) next(limit time.Time) time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.idle <= 0 { // no idle limit (WebSocket relay)
+		return limit
+	}
 	d := time.Now().Add(c.idle)
 	if !limit.IsZero() && limit.Before(d) {
 		d = limit
