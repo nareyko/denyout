@@ -153,11 +153,13 @@ func (a *App) startComputer() error {
 		st.LastDenyURL = ""
 		st.LastDenySummary = ""
 		st.LastDenyProcess = ""
+		st.LastDenyReason = ""
 		a.mu.Lock()
 		a.state.LastDenyHost = ""
 		a.state.LastDenyURL = ""
 		a.state.LastDenySummary = ""
 		a.state.LastDenyProcess = ""
+		a.state.LastDenyReason = ""
 		a.mu.Unlock()
 	}
 	_ = SaveState(st)

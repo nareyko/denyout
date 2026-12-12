@@ -112,6 +112,7 @@ type State struct {
 	LastDenySummary    string      `json:"last_deny_summary,omitempty"`
 	LastDenyURL        string      `json:"last_deny_url,omitempty"`        // redacted
 	LastDenyProcess    string      `json:"last_deny_process,omitempty"`    // e.g. wrap:<profileID>
+	LastDenyReason     string      `json:"last_deny_reason,omitempty"`     // primary reason code
 	AskPausedUntil     string      `json:"ask_paused_until,omitempty"`     // RFC3339
 	WrapPIDs           []int       `json:"wrap_pids,omitempty"`            // for crash leftover detection
 	RememberedKeeps    []string    `json:"remembered_keeps,omitempty"`     // host|reason after Keep forever

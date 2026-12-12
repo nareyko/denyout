@@ -48,6 +48,7 @@ func (a *App) GetUISnapshot() UISnapshot {
 		a.state.LastDenyURL = ""
 		a.state.LastDenySummary = ""
 		a.state.LastDenyProcess = ""
+		a.state.LastDenyReason = ""
 		st := a.state
 		go func() { _ = SaveState(st) }()
 	}
@@ -141,6 +142,7 @@ func (a *App) GetUISnapshot() UISnapshot {
 		LastDenySummary:    lastSum,
 		LastDenyProcess:    lastProc,
 		LastDenyAllow:      a.allowStateLocked(lastHost, lastProc, nil),
+		LastDenyAllowHelps: allowReleases(a.state.LastDenyReason),
 		BlockedToday:       countBlockedToday(AuditLogPath(), time.Now()),
 		YourSetupShown:     a.state.YourSetupShown,
 		SetupDone:          a.state.SetupDone,

@@ -140,6 +140,7 @@ export type UISnapshot = {
  last_deny_summary: string;
  last_deny_process?: string;
  last_deny_allow?: AllowState;
+  last_deny_allow_helps?: boolean;
  blocked_today: number;
  your_setup_shown: boolean;
  setup_done: boolean;

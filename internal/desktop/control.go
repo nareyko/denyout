@@ -131,6 +131,7 @@ func (a *App) askAndApply(host, reason string) string {
 	a.lastDeny = host
 	a.state.LastDenyHost = host
 	a.state.LastDenyProcess = ""
+	a.state.LastDenyReason = reason
 	st := a.state
 	if a.asks == nil {
 		a.asks = newAskFlight()
@@ -157,6 +158,7 @@ func (a *App) noteDeny(host string, reasons []string, redURL string, doNotify bo
 	a.state.LastDenySummary = summary
 	a.state.LastDenyURL = redURL
 	a.state.LastDenyProcess = ""
+	a.state.LastDenyReason = denialReasonCode(reasons)
 	ask := a.state.AskMode
 	st := a.state
 	a.mu.Unlock()

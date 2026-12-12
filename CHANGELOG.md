@@ -9,6 +9,10 @@
 - Fixed: allowing or removing the same site twice could restart protection and ask for your password again, and applying a pack that added nothing restarted a running agent.
 - Fixed: **Allow once** said it had allowed the site when nothing had changed (agent not running, or password prompt cancelled).
 - Fixed: a block still waiting for an answer is no longer asked about after you allow the site.
+- Fixed: the app said allowing a site does not release a secret block, while it does. It now says that an allowed site is no longer checked for secrets (canary values are still blocked), and every confirmation of **Allow this site** says so.
+- Fixed: Allow buttons were offered on blocks an allow cannot release (canary, deny list, address guards). A bulk allow skips those rows.
+- Fixed: **Undo** in the tray's "What was blocked" list allowed the site. It is now **Remove allow** and takes the allow back.
+- Fixed: **Allow this site** on an agent's secret block stopped working when the agent restarted, and did nothing for a site already on the agent's list.
 
 ## 0.5.2 - Fewer false blocks under Protect computer (2026-12-12)
 

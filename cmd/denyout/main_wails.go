@@ -122,6 +122,7 @@ func (b *Bridge) presentDecision(p desktop.DecisionPrompt) string {
 		"profile_id":   p.ProfileID,
 		"batch":        p.Batch,
 		"multi_agent":  p.MultiAgent,
+		"no_allow":     p.NoAllow,
 	})
 	// UI countdown matches timeout; keep channel open a few seconds longer so a
 	// late click is not silently dropped after Bridge already returned "later".
