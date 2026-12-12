@@ -1,3 +1,6 @@
+# Base config only. The published reference (denyout.com/reference/) is built from
+# denyout-web/mkdocs.reference.yml, which inherits this file and adds the brand
+# palette, logo and CSS. Keep this file plain so a local `mkdocs build` works.
 site_name: DenyOut docs
 site_url: https://denyout.com/reference/
 site_description: DenyOut product specification and design docs

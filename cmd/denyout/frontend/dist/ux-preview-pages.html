@@ -5,16 +5,16 @@
     <title>DenyOut pages — compact QA</title>
     <link rel="stylesheet" href="/src/styles/app.css" />
     <style>
-      body { margin: 0; background: #dfe5ea; }
-      .page { width: 960px; max-width: 100%; height: 640px; margin: 1rem auto; border: 1px solid #b7c2cc; background: var(--bg); }
-      .label { width: 960px; max-width: 100%; margin: 1rem auto 0; font: 12px/1.2 system-ui; color: #5c6b7a; text-transform: uppercase; }
+      body { margin: 0; background: #ebebec; }
+      .page { width: 960px; max-width: 100%; height: 640px; margin: 1rem auto; border: 1px solid #9ca4b8; background: var(--bg); }
+      .label { width: 960px; max-width: 100%; margin: 1rem auto 0; font: 12px/1.2 var(--font); color: #34373d; text-transform: uppercase; }
     </style>
   </head>
   <body>
     <div class="label">History empty (no empty drawer)</div>
     <div class="page app">
       <nav class="nav">
-        <div class="brand">DenyOut</div>
+        <div class="brand"><img src="/src/assets/brand/logo-white.svg" alt="DenyOut" width="144" height="42" /></div>
         <button>Home</button>
         <button class="active">History</button>
         <button>Settings</button>
@@ -23,9 +23,8 @@
       </nav>
       <div class="main">
         <header class="topbar">
-          <span class="pill">Protected</span>
-          <span style="flex:1"></span>
-          <button class="btn subtle">Refresh</button>
+          <div class="status-pills"><span class="pill">Protected</span></div>
+          <div class="status-end"><button class="refresh">Refresh</button></div>
         </header>
         <div class="content">
           <div class="stack">
@@ -47,7 +46,7 @@
     <div class="label">Problems healthy</div>
     <div class="page app">
       <nav class="nav">
-        <div class="brand">DenyOut</div>
+        <div class="brand"><img src="/src/assets/brand/logo-white.svg" alt="DenyOut" width="144" height="42" /></div>
         <button>Home</button>
         <button>History</button>
         <button>Settings</button>
@@ -56,9 +55,8 @@
       </nav>
       <div class="main">
         <header class="topbar">
-          <span class="pill">Protected</span>
-          <span style="flex:1"></span>
-          <button class="btn subtle">Refresh</button>
+          <div class="status-pills"><span class="pill">Protected</span></div>
+          <div class="status-end"><button class="refresh">Refresh</button></div>
         </header>
         <div class="content">
           <div class="stack">

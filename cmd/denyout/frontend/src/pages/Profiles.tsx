@@ -308,7 +308,11 @@ export function Profiles({
  ? ` - ${p.pending_once!.length} pending`
  : ""}
  </td>
- <td>{p.running ? `running (pid ${p.pid})` : "stopped"}</td>
+ <td>
+ <span className={p.running ? "chip chip-green" : "chip"}>
+ {p.running ? `running (pid ${p.pid})` : "stopped"}
+ </span>
+ </td>
  <td>
  <div className="row-actions">
                     {p.running ? (

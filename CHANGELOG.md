@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased - New design (0.5.0)
+
+**New look, same app.** Copy, behaviour and settings are unchanged. Includes one security update of a dependency (below). Nothing to do after upgrading.
+
+### Desktop app
+
+- **New design across the app:** a navy side navigation with the new logo, light cards on a light grey field, status shown as tinted pills, one set of button styles (green to act, blue outline to see more, red outline to stop or remove), and a dismissible tip banner.
+- **History and My agents:** the reason in History and the agent status in My agents are shown as small status chips.
+- **Tray pages** (the tray window and the allow page) use the same design.
+- **New logo and icons:** the app icon, the tray icons and the logo files are redrawn from the new mark.
+- **DM Sans is bundled with the app.** No font is downloaded, so the design works offline. The font is under the SIL Open Font License 1.1; see `NOTICE`.
+
+### CLI
+
+- **The `denyout-cli gui` page** uses the new design, logo and bundled font.
+
+### Dependencies
+
+- **Security: Go 1.27.5 and golang.org/x/net 0.64.0 fix GO-2026-7052 in HTTP/2, reachable from the proxy.**
+
+
 ## 0.4.21 - Security release: Linux protection runs as its own user (2026-12-10)
 
 **Security release. All users should upgrade.** The helper issues affect v0.4.0 to v0.4.19. On Linux, upgrading the binary is not enough: the old helper keeps running until it is reinstalled.

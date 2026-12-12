@@ -7,3 +7,13 @@ Project site: https://denyout.com
 
 Licensed under the Apache License, Version 2.0.
 See the LICENSE file for the full license text.
+
+Third-party font
+----------------
+The desktop app, its tray pages and the denyout-cli gui page bundle the
+DM Sans typeface (Copyright 2014 The DM Sans Project Authors,
+https://github.com/googlefonts/dm-fonts), licensed under the SIL Open Font
+License, Version 1.1. The licence text is in
+cmd/denyout/frontend/src/assets/fonts/OFL-DM-Sans.txt,
+internal/desktop/static/fonts/OFL-DM-Sans.txt and
+internal/gui/static/fonts/OFL-DM-Sans.txt.

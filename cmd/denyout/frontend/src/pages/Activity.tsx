@@ -444,7 +444,11 @@ export function Activity({
  {r.remembered ? <div className="muted">Silenced</div> : null}
  {groupByHost ? <div className="muted">Latest for host</div> : null}
  </td>
- <td title={r.why}>{r.title || r.why}</td>
+ <td title={r.why}>
+ <span className={`chip${/threat(?!_ads)|phish|malware/i.test(denialReason(r)) ? " chip-red" : ""}`}>
+ {r.title || r.why}
+ </span>
+ </td>
  <td onClick={(e) => e.stopPropagation()}>
  <div className="row-actions">
  {looksLikeIP(r.host) ? (
