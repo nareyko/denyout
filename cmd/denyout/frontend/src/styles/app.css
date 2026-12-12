@@ -869,6 +869,47 @@ input[type="checkbox"]:checked {
     appearance: auto;
     -webkit-appearance: auto;
   }
+  /* white logo: keep its navy plate when the nav turns light */
+  .brand img {
+    forced-color-adjust: none;
+    background: var(--blue-max);
+    border-radius: var(--r-btn);
+  }
+  /* selection is shown by background only, which forced colours drop */
+  .nav button.active,
+  .nav button.active:has(.nav-badge:not(.warn)),
+  .tab.active {
+    forced-color-adjust: none;
+    background: SelectedItem;
+    border-color: SelectedItem;
+    color: SelectedItemText;
+  }
+  .nav .nav-badge {
+    forced-color-adjust: none;
+    background: CanvasText;
+  }
+  .nav button.active .nav-badge,
+  .nav button.active .nav-badge.warn {
+    background: SelectedItemText;
+  }
+  /* tint-only chips and borderless buttons need an edge */
+  .pill,
+  .chip {
+    border: 1px solid CanvasText;
+  }
+  .refresh,
+  .tip-dismiss {
+    border: 1px solid ButtonText !important;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --grey-low: var(--grey-max);
+  }
+  ::placeholder {
+    opacity: 1;
+  }
 }
 
 input[type="checkbox"]:disabled {

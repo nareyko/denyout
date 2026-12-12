@@ -78,6 +78,11 @@
  }
  .hidden { display: none; }
  footer { margin-top: 1.25rem; color: var(--grey); font-size: 0.85rem; line-height: 1.4; }
+ @media (forced-colors: active) {
+ input[type="checkbox"] { appearance: auto; -webkit-appearance: auto; }
+ .status { border: 1px solid CanvasText; }
+ .band img { forced-color-adjust: none; background: var(--blue); border-radius: 8px; }
+ }
  </style>
 </head>
 <body>
