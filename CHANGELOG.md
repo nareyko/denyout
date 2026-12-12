@@ -16,6 +16,11 @@
 
 - **The `denyout-cli gui` page** uses the new design, logo and bundled font.
 
+### Dependencies
+
+- **Security: Go 1.27.5 and golang.org/x/net 0.64.0 fix GO-2026-7052 in HTTP/2, reachable from the proxy.**
+
+
 ## 0.4.21 - Security release: Linux protection runs as its own user (2026-12-10)
 
 **Security release. All users should upgrade.** The helper issues affect v0.4.0 to v0.4.19. On Linux, upgrading the binary is not enough: the old helper keeps running until it is reinstalled.
