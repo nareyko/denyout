@@ -192,7 +192,7 @@ func TestParseZenityDenials(t *testing.T) {
 		{"Refresh", nil, "refresh", ""},
 		{"1", nil, "details", "new.example"},
 		{"2\nAlways allow", errors.New("x"), "always", "old.example"},
-		{"Undo\n2", errors.New("x"), "undo", "old.example"},
+		{"Remove allow\n2", errors.New("x"), "remove", "old.example"},
 		{"9", nil, "close", ""},
 		{"", errors.New("cancel"), "close", ""},
 		{"1", errors.New("cancel"), "close", ""},

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AllowStatus, notForAgentNote, useRemoveAllow } from "../components/AllowControl";
+import { ALLOW_EFFECT, AllowStatus, notForAgentNote, useRemoveAllow } from "../components/AllowControl";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { Tip, tipGone } from "../components/Tip";
 import { formatUntil } from "../formatUntil";
@@ -133,7 +133,8 @@ export function Activity({
  const hosts = new Set<string>();
  const done = new Set<string>();
  for (const r of displayRows) {
- if (!checked[r.id] || !r.host) continue;
+ // A bulk allow must not turn checks off for a site it would not unblock.
+if (!checked[r.id] || !r.host || r.allow_helps === false) continue;
  (r.allow?.computer === "always" ? done : hosts).add(r.host);
  }
  return [Array.from(hosts), done.size];
@@ -510,8 +511,10 @@ export function Activity({
  <span className="muted">Open for options</span>
  ) : r.allow?.scope ? (
  <AllowStatus
- state={r.allow}
- busy={removal.busy}
+state={r.allow}
+busy={removal.busy}
+listOnly={r.allow.scope === "agent_list" && denialReason(r) !== "host_not_allowed"}
+onAlways={() => requestAlwaysAllow(r)}
  onRemove={() => removal.request(r.allow!, r.host)}
  />
  ) : (
@@ -559,8 +562,9 @@ export function Activity({
  <>
  {allowed ? (
  <AllowStatus
- state={allowed}
- busy={removal.busy}
+state={allowed}
+busy={removal.busy}
+listOnly={allowed.scope === "agent_list" && denialReason(selected) !== "host_not_allowed"}
  onAlways={() => requestAlwaysAllow(selected)}
  onRemove={() => removal.request(allowed, selected.host)}
  />
@@ -681,9 +685,9 @@ export function Activity({
  body={
  (allowRow.process || "").startsWith("wrap:")
  ? snap?.mode === "safe" && snap?.protection_on
-   ? `Allow this site for Protect computer and this agent?\n\nDenyOut will stop blocking this host.`
-   : `Always allow for this agent (and on the global allow list). DenyOut will stop blocking this host.`
- : `DenyOut will stop blocking this host.`
+   ? `Allow this site for Protect computer and this agent?\n\n${ALLOW_EFFECT}`
+   : `Always allow for this agent (and on the global allow list). ${ALLOW_EFFECT}`
+: ALLOW_EFFECT
  }
  busy={allowBusy}
  error={err}

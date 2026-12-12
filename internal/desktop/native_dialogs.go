@@ -155,7 +155,7 @@ func denialReasonCode(reasons []string) string {
 }
 
 // nativeDenialsChooserV2 returns host, reason code, action, and the selected event when known.
-// action: always|undo|details|refresh|close|problems
+// action: always|remove|details|refresh|close|problems
 func nativeDenialsChooserV2(events []audit.Event) (host, reason, action string, ev *audit.Event) {
 	if dialogGOOS == "linux" {
 		if _, err := dialogLookPath("zenity"); err == nil {
@@ -367,7 +367,7 @@ func zenityDenialsBaseArgs() []string {
 		"--ok-label=Details",
 		"--cancel-label=Back",
 		"--extra-button=Always allow",
-		"--extra-button=Undo",
+		"--extra-button=Remove allow",
 		"--extra-button=Refresh",
 	}
 }
@@ -427,9 +427,9 @@ func parseZenityDenials(out []byte, err error, r zenityDenialRows) (selectedHost
 		return "", "", "refresh", nil
 	}
 	always := strings.Contains(s, "Always allow")
-	undo := strings.Contains(s, "Undo")
+	remove := strings.Contains(s, "Remove allow")
 	s = strings.ReplaceAll(s, "Always allow", "")
-	s = strings.ReplaceAll(s, "Undo", "")
+	s = strings.ReplaceAll(s, "Remove allow", "")
 	lines := strings.Split(strings.TrimSpace(s), "\n")
 	sel := r.byIdx[strings.TrimSpace(lines[len(lines)-1])]
 	if sel == nil {
@@ -443,8 +443,8 @@ func parseZenityDenials(out []byte, err error, r zenityDenialRows) (selectedHost
 	switch {
 	case always:
 		return host, code, "always", sel
-	case undo:
-		return host, code, "undo", sel
+	case remove:
+		return host, code, "remove", sel
 	case err != nil:
 		return "", "", "close", nil
 	}

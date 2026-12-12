@@ -140,6 +140,10 @@ export type UISnapshot = {
  last_deny_summary: string;
  last_deny_process?: string;
  last_deny_allow?: AllowState;
+  last_deny_allow_helps?: boolean;
+  cert_trouble?: string[];
+  no_inspect?: string[];
+  restart_programs?: string[];
  blocked_today: number;
  your_setup_shown: boolean;
  setup_done: boolean;
@@ -348,6 +352,9 @@ type Bridge = {
  UISetReaskIntervalSec(sec: number): Promise<void>;
  UIRemoveTimedAllow(host: string): Promise<void>;
  UIRemoveScopedAllow(profileID: string, host: string): Promise<void>;
+  UISkipInspection(host: string): Promise<void>;
+  UIInspectAgain(host: string): Promise<void>;
+  UIDismissCertTrouble(host: string): Promise<void>;
  UIRemoveTimedDeny(host: string, reason: string): Promise<void>;
  UISetAutostart(on: boolean): Promise<void>;
  UIEnableSafeDesktop(): Promise<void>;
@@ -475,7 +482,10 @@ export const api = {
  setDecisionTimeout: (sec: number) => bridge().UISetDecisionTimeoutSec(sec),
  setReaskInterval: (sec: number) => bridge().UISetReaskIntervalSec(sec),
  removeTimedAllow: (host: string) => bridge().UIRemoveTimedAllow(host),
- removeScopedAllow: (profileID: string, host: string) =>
+  skipInspection: (host: string) => bridge().UISkipInspection(host),
+  inspectAgain: (host: string) => bridge().UIInspectAgain(host),
+  dismissCertTrouble: (host: string) => bridge().UIDismissCertTrouble(host),
+  removeScopedAllow: (profileID: string, host: string) =>
  bridge().UIRemoveScopedAllow(profileID, host),
  removeTimedDeny: (host: string, reason: string) => bridge().UIRemoveTimedDeny(host, reason),
  setAutostart: (on: boolean) => bridge().UISetAutostart(on),

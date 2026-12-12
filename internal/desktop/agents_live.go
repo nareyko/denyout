@@ -14,6 +14,7 @@ func (a *App) onWrapDeny(sess *run.Session, profileID, profileName string, ask, 
 	a.state.LastDenySummary = notify.HumanReasons(reasons)
 	a.state.LastDenyURL = strings.TrimSpace(redactedURL)
 	a.state.LastDenyProcess = "wrap:" + profileID
+	a.state.LastDenyReason = denialReasonCode(reasons)
 	st := a.state
 	a.mu.Unlock()
 	_ = SaveState(st)
@@ -154,6 +155,7 @@ func (a *App) unpinProfileHost(id, host string) error {
 	}
 	p.ExtraAllow = filter(p.ExtraAllow)
 	p.PendingOnce = filter(p.PendingOnce)
+	p.TrustedAllow = filter(p.TrustedAllow)
 	return SaveProfile(p)
 }
 
@@ -179,6 +181,10 @@ func (a *App) recordProfileAlways(id, host string) error {
 	p.PinPending([]string{host})
 	if len(p.ExtraAllow) == 0 || !containsFold(p.ExtraAllow, host) {
 		p.ExtraAllow = append(p.ExtraAllow, strings.ToLower(strings.TrimSpace(host)))
+	}
+	// Survives an agent restart, like the live "user_always" rule.
+	if !p.Trusts(host) {
+		p.TrustedAllow = append(p.TrustedAllow, strings.ToLower(strings.TrimSpace(host)))
 	}
 	return SaveProfile(p)
 }

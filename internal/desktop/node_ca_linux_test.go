@@ -137,7 +137,7 @@ func TestNodeCAUserValueSetLater(t *testing.T) {
 	}
 }
 
-func TestNodeCAFollowsProtect(t *testing.T) {
+func TestNodeCAStaysWhenProtectGoesOff(t *testing.T) {
 	conf, manager := nodeCAHome(t)
 	f := &fakeHelper{st: hostguard.ManagedStatus{Enabled: true, Port: 18443, Policy: hostguard.DefaultPolicy()}}
 	useFakeHelper(t, f)
@@ -149,32 +149,24 @@ func TestNodeCAFollowsProtect(t *testing.T) {
 	// What every Protect off path in the app runs once the helper has removed the
 	// rules (the removal itself needs administrator rights, which tests never have).
 	a.untrustBrowsers()
-	if _, err := os.Stat(conf); !os.IsNotExist(err) || manager[nodeCAEnv] != "" || a.GetProblems().NodeCANote != "" {
+	if _, err := os.Stat(conf); err != nil || manager[nodeCAEnv] != helper.caCert || a.GetProblems().NodeCANote != "" {
 		t.Fatalf("off: %v %v", err, manager)
 	}
 }
 
-// Turned off from the command line, while the desktop runs or not.
-func TestNodeCAWithdrawnAfterOffElsewhere(t *testing.T) {
+// Turned off elsewhere the variable stays; a removed certificate takes it away.
+func TestNodeCAWithdrawnOnlyWithTheCertificate(t *testing.T) {
 	conf, _ := nodeCAHome(t)
 	f := &fakeHelper{st: hostguard.ManagedStatus{Enabled: true, Port: 18443, Policy: hostguard.DefaultPolicy()}}
 	useFakeHelper(t, f)
 	a := newManagedApp(t)
 	a.attachManagedProtection()
-	a.pollHelper()
 	f.st.Enabled = false
 	a.pollHelper()
-	if _, err := os.Stat(conf); !os.IsNotExist(err) {
-		t.Fatalf("poll: %v", err)
-	}
-
-	publishNodeCA(helper.caCert)
 	newManagedApp(t).attachManagedProtection()
-	if _, err := os.Stat(conf); !os.IsNotExist(err) {
-		t.Fatalf("start: %v", err)
+	if _, err := os.Stat(conf); err != nil {
+		t.Fatalf("off: %v", err)
 	}
-
-	publishNodeCA(helper.caCert)
 	if err := os.Remove(helper.caCert); err != nil {
 		t.Fatal(err)
 	}
@@ -184,6 +176,20 @@ func TestNodeCAWithdrawnAfterOffElsewhere(t *testing.T) {
 	newManagedApp(t).attachManagedProtection()
 	if _, err := os.Stat(conf); !os.IsNotExist(err) {
 		t.Fatalf("helper removed: %v", err)
+	}
+}
+
+// DenyOut's own line in /etc/environment is not the user's setting.
+func TestNodeCAOwnSystemLineIsNotTheUsers(t *testing.T) {
+	conf, _ := nodeCAHome(t)
+	env := filepath.Join(t.TempDir(), "environment")
+	writeFile(t, env, hostguard.NodeEnvMarker+"\nNODE_EXTRA_CA_CERTS="+testCA+"\n")
+	old := systemEnvFiles
+	systemEnvFiles = []string{env}
+	t.Cleanup(func() { systemEnvFiles = old })
+	publishNodeCA(testCA)
+	if _, err := os.Stat(conf); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -20,7 +20,7 @@ func TestParseRevisionTag(t *testing.T) {
 			t.Errorf("%q parsed as %d", tag, n)
 		}
 	}
-	if RevisionTag(HelperRevision) != "rev2" {
+	if RevisionTag(HelperRevision) != "rev3" {
 		t.Fatal(RevisionTag(HelperRevision))
 	}
 }
@@ -34,8 +34,9 @@ func TestCapsReplyRevision(t *testing.T) {
 		// v0.4.21 to v0.5.0: no revision; version= is the file name.
 		{"OK caps caps1 quic1 tun1 vpn1 fail1 audit1 capin1 pcap1 sep1 version=denyout-cli", 0, true},
 		{"OK caps caps1 quic1 sep1 rev1 version=denyout-cli", 1, true}, // v0.5.1
-		{"OK caps caps1 quic1 sep1 rev2 version=denyout-cli", 2, false},
-		{"OK caps caps1 rev2 sep1", 2, false},
+		{"OK caps caps1 quic1 sep1 rev2 version=denyout-cli", 2, true},
+		{"OK caps caps1 quic1 sep1 rev3 version=denyout-cli", 3, false},
+		{"OK caps caps1 rev2 sep1", 2, true},
 		{"OK caps caps1 rev1 rev3 rev2", 3, false},
 		{"OK caps caps1 revx rev01 rev-5 sep1", 0, true},
 		{"ERR unknown verb", 0, false}, // not a helper reply: no notice
@@ -76,7 +77,7 @@ func legacyParseCaps(resp string) CapsReply {
 // Older apps must keep working with this helper: the revision is one more tag to them.
 func TestRevisionTagIgnoredByOlderApps(t *testing.T) {
 	line, _ := handleCapsReplyForTest()
-	if !slices.Contains(strings.Fields(line), "rev2") {
+	if !slices.Contains(strings.Fields(line), "rev3") {
 		t.Fatalf("caps reply lacks the revision: %q", line)
 	}
 	old := legacyParseCaps(line)

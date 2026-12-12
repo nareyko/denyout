@@ -16,6 +16,8 @@ export type DecisionPayload = {
   batch?: boolean;
   /** Batch spans more than one wrap profile. */
   multi_agent?: boolean;
+  /** Allowing would release nothing here (canary, deny list, address). */
+  no_allow?: boolean;
 };
 
 type Props = {
@@ -152,7 +154,9 @@ export function DecisionModal({ payload, onResolve, error }: Props) {
         <p style={{ whiteSpace: "pre-wrap" }}>{payload.why}</p>
         {payload.url ? <p className="muted mono">{payload.url}</p> : null}
         <p className="muted">
-          {isBatch
+          {payload.no_allow
+            ? "Allowing the site would not release this block."
+            : isBatch
             ? "Your choice applies to every site in the list."
             : isWrapHard
               ? "Keep blocked, allow for this agent, or decide later."
@@ -174,7 +178,7 @@ export function DecisionModal({ payload, onResolve, error }: Props) {
           <button type="button" className="btn" onClick={() => choose("keep_timed:1h")}>
             {isBatch ? "Keep all 1 hour" : "Keep 1 hour"}
           </button>
-          {ipHost ? (
+          {payload.no_allow ? null : ipHost ? (
             <p className="muted" style={{ margin: 0, gridColumn: "1 / -1" }}>
               Raw IPs cannot be always-allowed.
             </p>

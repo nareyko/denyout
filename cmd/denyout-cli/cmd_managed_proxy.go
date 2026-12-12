@@ -99,6 +99,7 @@ func startManagedProxy(ctx context.Context, cfg hostguard.ManagedProxyConfig, ln
 	sum := sha256.Sum256(raw)
 	srv, err := proxy.Start(ctx, proxy.Config{
 		Engine:             eng,
+		NoInspect:          cfg.Policy.NoInspect,
 		Audit:              sink,
 		SessionID:          uuid.NewString(),
 		PolicyHash:         "sha256:" + hex.EncodeToString(sum[:]),
