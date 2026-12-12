@@ -158,12 +158,16 @@ func (e *Engine) AllowHost(host, reason string) {
 		return
 	}
 	for _, r := range e.Cfg.Allow {
-		if strings.EqualFold(r.Host, host) {
+		// A user's allow is added on top of a preset or list rule for the same
+		// host, which does not turn off secret checks.
+		if strings.EqualFold(r.Host, host) && (isUserAllow(r.Reason) || !isUserAllow(reason)) {
 			return
 		}
 	}
 	e.Cfg.Allow = append(e.Cfg.Allow, Rule{Host: host, Reason: reason})
 }
+
+func isUserAllow(reason string) bool { return reason == "user_always" || reason == "user_once" }
 
 // UserAllowEntry returns the allow entry the user granted (Always or Once) that
 // covers host. Preset and agent-list rules do not count.
@@ -171,7 +175,7 @@ func (e *Engine) UserAllowEntry(host string) (string, bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, r := range e.Cfg.Allow {
-		if (r.Reason == "user_always" || r.Reason == "user_once") && HostMatch(r.Host, host) {
+		if isUserAllow(r.Reason) && HostMatch(r.Host, host) {
 			return r.Host, true
 		}
 	}

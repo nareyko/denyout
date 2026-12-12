@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { AllowStatus, notForAgentNote, useRemoveAllow } from "../components/AllowControl";
+import { ALLOW_EFFECT, AllowStatus, notForAgentNote, useRemoveAllow } from "../components/AllowControl";
+import { CertCard } from "../components/CertCard";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { PauseModal } from "../components/PauseModal";
 import { api, UISnapshot } from "../wails";
@@ -405,9 +406,9 @@ export function Home({
  body={
  (snap.last_deny_process || "").startsWith("wrap:")
  ? snap.mode === "safe" && snap.protection_on
-   ? `Allow this site for Protect computer and this agent?\n\nDenyOut will stop blocking this host.`
-   : `Always allow for this agent (and on the global allow list). DenyOut will stop blocking this host.`
- : `DenyOut will stop blocking this host.`
+   ? `Allow this site for Protect computer and this agent?\n\n${ALLOW_EFFECT}`
+   : `Always allow for this agent (and on the global allow list). ${ALLOW_EFFECT}`
+: ALLOW_EFFECT
  }
  busy={busy}
  error={err}
@@ -418,6 +419,8 @@ export function Home({
  ) : null}
 
  {removal.modal}
+
+      {snap ? <CertCard snap={snap} onChanged={onChanged} /> : null}
 
  {pauseOpen ? (
  <PauseModal
@@ -455,9 +458,11 @@ export function Home({
  onAlways={requestAllowLast}
  onRemove={() => removal.request(lastAllow, snap.last_deny_host)}
  />
- ) : (
- <>
- <button className="btn primary" disabled={busy} onClick={requestAllowLast}>
+ ) : snap.last_deny_allow_helps === false ? (
+<span className="muted">Allowing the site would not release this block.</span>
+) : (
+<>
+<button className="btn primary" disabled={busy} onClick={requestAllowLast}>
  Allow this site
  </button>
  {notForAgentNote(lastAllow) ? (

@@ -137,6 +137,7 @@ func ImportProfile(id, path string, overwrite bool) (AgentProfile, error) {
 		return zero, fmt.Errorf("profile yaml: %w", err)
 	}
 	p.ID = id
+	p.TrustedAllow = nil // trust is given on this computer, never by a file
 	if err := ValidateImport(p); err != nil {
 		return zero, err
 	}

@@ -27,7 +27,7 @@ func everyScriptDialog() {
 	nativeDenialsChooser([]audit.Event{ev})
 	nativeConfirm(hostileText, hostileText, "Yes", "No")
 	nativeEntry(hostileText, hostileText, hostileText)
-	nativeDecisionDialogSyncOpts(hostileText, hostileText, false)
+	nativeDecisionDialogSyncOpts(hostileText, hostileText, false, false)
 	nativeFirstRunChoice()
 }
 

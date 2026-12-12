@@ -33,6 +33,16 @@ func (a *App) UISaveProfile(p AgentProfile) error {
 	} else if strings.TrimSpace(p.Sandbox) == "" {
 		p.Sandbox = "srt"
 	}
+	// Trust comes only from "Allow this site": keep what is stored, drop entries
+	// that left the list, ignore what the form sends.
+	p.TrustedAllow = nil
+	if old, err := LoadProfile(p.ID); err == nil {
+		for _, h := range old.TrustedAllow {
+			if containsFold(p.ExtraAllow, h) {
+				p.TrustedAllow = append(p.TrustedAllow, h)
+			}
+		}
+	}
 	if err := SaveProfile(p); err != nil {
 		return err
 	}

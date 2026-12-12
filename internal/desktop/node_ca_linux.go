@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/nareyko/denyout/internal/hostguard"
 )
 
 // nodeCAConfName sorts before /etc/environment (99environment.conf), so that wins.
@@ -62,7 +64,7 @@ func publishNodeCA(caPath string) string {
 
 	path := filepath.Join(dir, nodeCAConfName)
 	// ${VAR:-default} keeps a value that an earlier file or the session already has.
-	content := []byte("# Written by DenyOut while Protect computer is on; removed when it is off.\n" +
+	content := []byte("# Written by DenyOut; removed when DenyOut is uninstalled.\n" +
 		nodeCAEnv + "=${" + nodeCAEnv + ":-" + caPath + "}\n")
 	if old, err := os.ReadFile(path); err != nil || !bytes.Equal(old, content) {
 		err = os.MkdirAll(dir, 0o755)
@@ -140,7 +142,16 @@ func envFilesNodeCA(userDir string) (string, bool) {
 			if err != nil {
 				continue
 			}
+			ours := false
 			for _, line := range strings.Split(string(b), "\n") {
+				if ours {
+					ours = false
+					continue
+				}
+				if strings.TrimSpace(line) == hostguard.NodeEnvMarker {
+					ours = true
+					continue
+				}
 				line = strings.TrimPrefix(strings.TrimSpace(line), "export ")
 				if v, ok := strings.CutPrefix(line, nodeCAEnv+"="); ok {
 					value, found = strings.Trim(strings.TrimSpace(v), `"'`), true

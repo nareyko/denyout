@@ -58,9 +58,9 @@ func TestHandleActivityActionNoops(t *testing.T) {
 	// Paths that must not touch dialogs or persistence.
 	a.handleActivityAction("details", "", "", nil)
 	a.handleActivityAction("always", "", "", nil)
-	a.handleActivityAction("undo", "", "", nil)
+	a.handleActivityAction("remove", "", "", nil)
 	a.handleActivityAction("refresh", "h", "r", nil)
 	a.handleActivityAction("close", "h", "r", nil)
 	a.activityAllowHost("203.0.113.9", "", activityAlwaysMsgs)
-	a.activityAllowHost("203.0.113.9", "", activityUndoMsgs)
+	a.activityAllowHost("203.0.113.9", "", activityAlwaysMsgs)
 }

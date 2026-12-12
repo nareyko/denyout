@@ -47,7 +47,7 @@ func TestListDenialsCarriesExplanation(t *testing.T) {
 		t.Fatalf("allowlist row: %+v", n)
 	}
 	l := by["leak.example"]
-	if l.AllowHelps || !strings.Contains(l.Rule, "github_token") {
+	if !l.AllowHelps || !strings.Contains(l.Rule, "github_token") {
 		t.Fatalf("secret row: %+v", l)
 	}
 }
@@ -97,7 +97,7 @@ func TestDenialActionAlwaysPersists(t *testing.T) {
 
 func TestDenialActionRefusesAllowForContentBlocks(t *testing.T) {
 	a := &App{state: DefaultState()}
-	for _, code := range []string{"secret_in_url", "canary_detected", "unsafe_ip", "unknown_code"} {
+	for _, code := range []string{"host_denied", "canary_detected", "unsafe_ip", "unknown_code"} {
 		for _, act := range []string{DenialActionAllowOnce, DenialActionAllowAlways} {
 			if _, err := a.UIDenialAction("h.example", code, "", act); err == nil {
 				t.Errorf("%s/%s: allow must be refused", code, act)

@@ -138,7 +138,7 @@ func (a *App) allowStateLocked(host, process string, profiles map[string]*AgentP
 		}
 	}
 	switch {
-	case listed != "" && trusted:
+	case listed != "" && (trusted || p.Trusts(listed)):
 		s.Scope, s.Entry = AllowScopeAgent, listed
 	case listed != "":
 		s.Scope, s.Entry = AllowScopeAgentList, listed

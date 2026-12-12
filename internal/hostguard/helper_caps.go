@@ -12,11 +12,13 @@ import (
 //
 //	1: Go 1.27.5 and golang.org/x/net 0.64.0 (GO-2026-7052 in HTTP/2, reachable from the proxy)
 //	2: Browse no longer blocks ordinary sign-in traffic; WebSockets work in Browse
-const HelperRevision = 2
+//	3: sites that are not inspected; certificate refusals are logged; "Allow this site"
+//	   also covers a site a preset already allows; NODE_EXTRA_CA_CERTS in /etc/environment
+const HelperRevision = 3
 
 // MinHelperRevision is the oldest helper this app accepts without offering an update.
 // Helpers that do not report a revision (v0.4.21 to v0.5.0) are revision 0.
-const MinHelperRevision = 2
+const MinHelperRevision = 3
 
 // revTagPrefix starts the caps tag that carries the helper revision ("rev1").
 const revTagPrefix = "rev"

@@ -185,12 +185,11 @@ func (a *App) nativeShowActivity() {
 	}
 }
 
-// activityAllowMsgs are the notices for the always/undo paths of Activity.
+// activityAllowMsgs are the notices for the always path of Activity.
 type activityAllowMsgs struct{ ip, fail string }
 
 var (
 	activityAlwaysMsgs = activityAllowMsgs{"Direct IP addresses cannot be always-allowed.", "Always allow failed: "}
-	activityUndoMsgs   = activityAllowMsgs{"Cannot undo IP blocks this way.", "Undo failed: "}
 )
 
 func (a *App) handleActivityAction(action, host, reason string, ev *audit.Event) {
@@ -201,8 +200,12 @@ func (a *App) handleActivityAction(action, host, reason string, ev *audit.Event)
 		}
 	case "always":
 		a.activityAllowHost(host, reason, activityAlwaysMsgs)
-	case "undo":
-		a.activityAllowHost(host, reason, activityUndoMsgs)
+	case "remove":
+		process := ""
+		if ev != nil {
+			process = ev.Process
+		}
+		a.activityRemoveAllow(host, process)
 	case "problems":
 		a.showProblems()
 	}
@@ -225,6 +228,31 @@ func (a *App) activityAllowHost(host, reason string, m activityAllowMsgs) {
 		return
 	}
 	notify.Info("DenyOut", "Allowed this site: "+host)
+}
+
+// activityRemoveAllow takes back what allows host for the program that was blocked.
+func (a *App) activityRemoveAllow(host, process string) {
+	if host == "" {
+		return
+	}
+	s := a.allowStateFor(host, process)
+	var err error
+	switch s.Scope {
+	case "":
+		notify.Info("DenyOut", "Nothing to remove: "+host+" is not on an allow list.")
+		return
+	case AllowScopeAlways:
+		err = a.UIRemoveAlwaysAllow(s.Entry)
+	case AllowScopeTimed:
+		err = a.UIRemoveTimedAllow(s.Entry)
+	default:
+		err = a.UIRemoveScopedAllow(s.ProfileID, s.Entry)
+	}
+	if err != nil {
+		notify.Info("DenyOut", "Remove failed: "+err.Error())
+		return
+	}
+	notify.Info("DenyOut", "Removed the allow for "+s.Entry)
 }
 
 func denialDetailText(e audit.Event) string {
@@ -271,12 +299,11 @@ func (a *App) showDenialDetails(e audit.Event) {
 		notify.Info("DenyOut - Blocked request", text)
 		return
 	}
-	sel, ok := nativeListPick("DenyOut - Blocked request", text+"\n\n", []string{
-		"Allow this site",
-		"Always allow host",
-		"Copy URL",
-		"Back",
-	})
+	choices := []string{"Copy URL", "Back"}
+	if allowReleases(code) {
+		choices = append([]string{"Allow this site"}, choices...)
+	}
+	sel, ok := nativeListPick("DenyOut - Blocked request", text+"\n\n", choices)
 	if !ok || sel == "Back" || sel == "" {
 		return
 	}
@@ -291,7 +318,7 @@ func (a *App) showDenialDetails(e audit.Event) {
 		} else {
 			notify.Info("DenyOut", "Copied URL to clipboard.")
 		}
-	case "Allow this site", "Always allow host":
+	case "Allow this site":
 		if host == "" || isIPLiteral(host) {
 			notify.Info("DenyOut", "Direct IP addresses cannot be always-allowed.")
 			return

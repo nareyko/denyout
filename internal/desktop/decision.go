@@ -34,6 +34,7 @@ type DecisionPrompt struct {
 	ProfileID   string // wrap agent id; timed Allow is session-only (no PC TimedAllows)
 	Batch       bool   // multi-host queue: one action applies to every site
 	MultiAgent  bool   // batch spans more than one wrap profile — UI plural copy
+	NoAllow     bool   // allowing would release nothing here (canary, deny list, address)
 }
 
 // Ask action strings (Kind == "ask").
@@ -162,6 +163,10 @@ func decisionBody(p DecisionPrompt) string {
 		b.WriteString(p.URL)
 	}
 	b.WriteString("\n\n")
+	if p.NoAllow {
+		b.WriteString("Allowing the site would not release this block. Keep blocked or Decide later.\n")
+		return b.String()
+	}
 	if !p.Taught {
 		b.WriteString("This is how DenyOut protects you. Choose Keep blocked, Allow this site (trust fully except canaries), or Decide later.\n")
 	} else {
@@ -187,7 +192,7 @@ func nativeDecisionDialog(p DecisionPrompt) string {
 	wrapAgent := strings.TrimSpace(p.ProfileID) != ""
 	done := make(chan string, 1)
 	go func() {
-		done <- nativeDecisionDialogSyncOpts(title, text, wrapAgent)
+		done <- nativeDecisionDialogSyncOpts(title, text, wrapAgent, p.NoAllow)
 	}()
 	select {
 	case a := <-done:
@@ -205,7 +210,7 @@ set r to button returned of (display dialog (item 2 of argv) buttons {"Decide la
 return r
 end run`
 
-func nativeDecisionDialogSyncOpts(title, text string, wrapAgent bool) string {
+func nativeDecisionDialogSyncOpts(title, text string, wrapAgent, noAllow bool) string {
 	switch dialogGOOS {
 	case "linux":
 		if zenity, err := exec.LookPath("zenity"); err == nil {
@@ -213,10 +218,12 @@ func nativeDecisionDialogSyncOpts(title, text string, wrapAgent bool) string {
 				"Keep blocked",
 				"Keep blocked for 15 minutes",
 				"Keep blocked for 1 hour",
-				"Allow this site",
 			}
-			if !wrapAgent {
-				choices = append(choices, "Allow for 15 minutes", "Allow for 1 hour")
+			if !noAllow {
+				choices = append(choices, "Allow this site")
+				if !wrapAgent {
+					choices = append(choices, "Allow for 15 minutes", "Allow for 1 hour")
+				}
 			}
 			choices = append(choices, "Decide later", "Open DenyOut")
 			args := []string{
@@ -242,13 +249,15 @@ func nativeDecisionDialogSyncOpts(title, text string, wrapAgent bool) string {
 				"keep", "Keep blocked",
 				"keep_15m", "Keep blocked for 15 minutes",
 				"keep_1h", "Keep blocked for 1 hour",
-				"allow", "Allow this site",
 			}
-			if !wrapAgent {
-				args = append(args,
-					"allow_15m", "Allow for 15 minutes",
-					"allow_1h", "Allow for 1 hour",
-				)
+			if !noAllow {
+				args = append(args, "allow", "Allow this site")
+				if !wrapAgent {
+					args = append(args,
+						"allow_15m", "Allow for 15 minutes",
+						"allow_1h", "Allow for 1 hour",
+					)
+				}
 			}
 			args = append(args, "later", "Decide later", "open", "Open DenyOut")
 			cmd := exec.Command(kdialog, args...)
@@ -259,13 +268,23 @@ func nativeDecisionDialogSyncOpts(title, text string, wrapAgent bool) string {
 			return mapDecisionTag(strings.TrimSpace(string(out)))
 		}
 	case "darwin":
-		out, err := runOsascript(osascriptDecision, text, title)
+		script := osascriptDecision
+		if noAllow {
+			script = strings.Replace(script, `"Allow this site",`, "", 1)
+		}
+		out, err := runOsascript(script, text, title)
 		if err != nil {
 			return DecisionLater
 		}
 		return mapDecisionLabel(strings.TrimSpace(string(out)))
 	}
 	// Last resort: Keep vs Allow (cancel = later)
+	if noAllow {
+		if nativeConfirm(title, text+"\n\nKeep it blocked?", "Keep blocked", "Decide later") {
+			return DecisionKeep
+		}
+		return DecisionLater
+	}
 	if nativeConfirm(title, text+"\n\nAllow this site?", "Allow this site", "Keep blocked") {
 		return DecisionAllow
 	}

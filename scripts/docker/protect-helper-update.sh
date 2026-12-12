@@ -66,11 +66,11 @@ as_owner env DENYOUT_VERSION="$OLD_TAG" sh /tmp/install.sh --server </dev/null >
 check "installed $OLD_TAG" sh -c "$CLI version | grep -q '${OLD_TAG#v}'"
 cp "$CLI" /tmp/old-cli && chmod 755 /tmp/old-cli
 # Revisions as tags ("rev1"); releases before v0.5.1 report none.
-OLD_REV=$(revision)
-OLD_N=${OLD_REV#rev}; OLD_N=${OLD_N:-0}
 NEW_REV=$(/new/denyout-cli version --helper-revision)
 mkdir -p /tmp/oldbin && cp "$CLI" /tmp/oldbin/denyout-cli && chmod -R a+rX /tmp/oldbin
 "$CLI" hostctl apply --uid 1000 --no-elevate --set profile=agent >/tmp/old-apply.log 2>&1 || bad "old: apply as administrator"
+OLD_REV=$(revision)
+OLD_N=${OLD_REV#rev}; OLD_N=${OLD_N:-0}
 "$HELPER_BIN" hostctl policy allow="${ALLOWED#https://}" >/tmp/old-policy.log 2>&1 || bad "old: allow ${ALLOWED#https://}"
 sleep 1
 check "old: unlisted site is blocked" test "$(status_of $UNLISTED)" != 200
@@ -140,6 +140,7 @@ check "no unfiltered request during the update" test "$(probe_leaks)" = 0
 check "hand-over block removed" sh -c '! nft list table inet denyout_handover'
 check "helper reports $NEW_REV" test "$(revision)" = "$NEW_REV"
 check "installed copy is the current build" cmp -s /new/denyout-cli $HELPER_BIN
+check "cron and SSH get the CA for Node" grep -qx 'NODE_EXTRA_CA_CERTS=/var/lib/denyout/ca.crt' /etc/environment
 check "installed copy is root-owned, not writable by others" test "$(stat -c '%U %a' $HELPER_BIN)" = "root 755"
 check "a new helper process" test "$(helper_pid)" != "$old_pid"
 check "exactly one helper" test "$(helper_pid | wc -l)" = 1

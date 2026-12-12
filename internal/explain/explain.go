@@ -22,12 +22,12 @@ type Entry struct {
 	// Fix is the safe next step for the user.
 	Fix string
 	// AllowHelps is true when allowing the site releases this kind of block.
-	// It is false for blocks about the request content (secrets) or the
-	// destination address, which a per-site allow does not change.
+	// An allow turns off secret checks and threat lists for the site; it never
+	// releases a canary, the deny list or the address guards (policy.UserAllowAll).
 	AllowHelps bool
 }
 
-const secretFix = " Allowing the site does not release this block."
+const secretFix = " Allowing the site also turns off secret checks for it."
 
 var table = []Entry{
 	{
@@ -45,8 +45,8 @@ var table = []Entry{
 		Title:      "On your deny list",
 		Detail:     "You or a preset marked this site as blocked.",
 		Rule:       "Deny list",
-		Fix:        "Allow it only if you added it by mistake.",
-		AllowHelps: true,
+		Fix:        "If you added it by mistake, remove it from your deny list. Allowing the site does not release this block.",
+		AllowHelps: false,
 	},
 	{
 		Code:       "threat_phishing",
@@ -91,7 +91,7 @@ var table = []Entry{
 		Detail:     "The address contains something shaped like a token, key or password. Sending it could leak it to the site.",
 		Rule:       "Secret scanner (URL)",
 		Fix:        "Keep it blocked and check which tool built the link." + secretFix,
-		AllowHelps: false,
+		AllowHelps: true,
 	},
 	{
 		Code:       "secret_in_header",
@@ -100,7 +100,7 @@ var table = []Entry{
 		Detail:     "A request header carries something shaped like a token, key or password to a site that is not trusted with it.",
 		Rule:       "Secret scanner (headers)",
 		Fix:        "Keep it blocked and check which tool added the header." + secretFix,
-		AllowHelps: false,
+		AllowHelps: true,
 	},
 	{
 		Code:       "secret_in_body",
@@ -109,7 +109,7 @@ var table = []Entry{
 		Detail:     "The data being sent contains something shaped like a token, key or password.",
 		Rule:       "Secret scanner (body)",
 		Fix:        "Keep it blocked and check what the tool was uploading." + secretFix,
-		AllowHelps: false,
+		AllowHelps: true,
 	},
 	{
 		Code:       "canary_detected",

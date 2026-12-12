@@ -129,13 +129,13 @@ func TestEntriesAreComplete(t *testing.T) {
 	}
 }
 
-func TestContentBlocksDoNotOfferSiteAllow(t *testing.T) {
-	for _, c := range []string{"secret_in_url", "secret_in_header", "secret_in_body", "canary_detected", "unsafe_ip", "ip_literal"} {
+func TestSiteAllowOfferedOnlyWhereItReleases(t *testing.T) {
+	for _, c := range []string{"host_denied", "canary_detected", "unsafe_ip", "ip_literal"} {
 		if Describe(c).AllowHelps {
 			t.Errorf("%s must not offer a per-site allow", c)
 		}
 	}
-	for _, c := range []string{"host_not_allowed", "host_denied", "threat_phishing"} {
+	for _, c := range []string{"host_not_allowed", "threat_phishing", "secret_in_url", "secret_in_header", "secret_in_body"} {
 		if !Describe(c).AllowHelps {
 			t.Errorf("%s should allow-by-site", c)
 		}

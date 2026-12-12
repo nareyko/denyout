@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nareyko/denyout/internal/appstate"
+	"github.com/nareyko/denyout/internal/explain"
 	"github.com/nareyko/denyout/internal/hostguard"
 
 	"github.com/nareyko/denyout/internal/notify"
@@ -173,6 +174,7 @@ func (a *App) runDecisionBatch(batch []queuedDecision, taught bool) {
 			Timeout:   decisionTimeout(a),
 			Taught:    taught,
 			ProfileID: it.ProfileID,
+			NoAllow:   !allowReleases(it.Reason),
 		})
 		a.applyHardBlockDecisionProfile(it.ProfileID, it.Host, it.Reason, action)
 		return
@@ -206,7 +208,14 @@ func (a *App) runDecisionBatch(batch []queuedDecision, taught bool) {
 			firstProfile = pid
 		}
 	}
+	noAllow := true
+	for _, k := range order {
+		if allowReleases(seen[k].Reason) {
+			noAllow = false
+		}
+	}
 	action := a.presentHardBlockDecision(DecisionPrompt{
+		NoAllow:    noAllow,
 		Host:       fmt.Sprintf("%d sites", len(hostKeys)),
 		Reason:     "batch",
 		Why:        strings.TrimSpace(body.String()),
@@ -223,12 +232,24 @@ func (a *App) runDecisionBatch(batch []queuedDecision, taught bool) {
 	}
 }
 
+// allowReleases reports whether allowing the site could release a block for
+// reason. Unknown or empty codes are not ruled out here.
+func allowReleases(reason string) bool {
+	e, ok := explain.Lookup(reason)
+	return !ok || e.AllowHelps
+}
+
 func (a *App) applyHardBlockDecision(host, reason, action string) {
 	a.applyHardBlockDecisionProfile("", host, reason, action)
 }
 
 func (a *App) applyHardBlockDecisionProfile(profileID, host, reason, action string) {
 	key := postBlockKey(host, reason)
+	// A batch applies one answer to every site: an Allow that would not release
+	// this block (canary, deny list, address guard) is not applied to it.
+	if !allowReleases(reason) && (action == DecisionAllow || strings.HasPrefix(action, DecisionAllowTimed)) {
+		action = DecisionLater
+	}
 	switch {
 	case action == DecisionAllow:
 		clearPromptIgnore(key)

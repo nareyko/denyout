@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Upgrade (Linux with Protect on)
+
+Update the protection service after upgrading: it has changed (revision 3).
+
+### Certificates
+
+- Changed: `NODE_EXTRA_CA_CERTS` is set at the first Protect On and stays until you uninstall, so Claude Code and other Node tools no longer fail after Protect is switched off and on. Node therefore keeps trusting the DenyOut certificate while Protect is off. On Linux it is also written to `/etc/environment`, for cron and SSH, unless you set the variable yourself.
+- New: after Protect On, DenyOut names running programs that started before its certificate was installed, so you can restart them.
+- New: when a program keeps refusing the certificate for a site, DenyOut tells you. You can choose **Do not inspect** for that site (asks for your password). Nothing sent to such a site is scanned. DenyOut never does this on its own.
+
 ### Desktop app
 
 - Fixed: History and Home kept offering **Allow this site** for a site that was already allowed. They now show **Allowed**, **Allowed until HH:MM** or the agent's equivalent, with **Remove** beside it. An agent's block counts as allowed only if that agent has the site: the computer-wide list does not reach agents.
@@ -9,6 +19,10 @@
 - Fixed: allowing or removing the same site twice could restart protection and ask for your password again, and applying a pack that added nothing restarted a running agent.
 - Fixed: **Allow once** said it had allowed the site when nothing had changed (agent not running, or password prompt cancelled).
 - Fixed: a block still waiting for an answer is no longer asked about after you allow the site.
+- Fixed: the app said allowing a site does not release a secret block, while it does. It now says that an allowed site is no longer checked for secrets (canary values are still blocked), and every confirmation of **Allow this site** says so.
+- Fixed: Allow buttons were offered on blocks an allow cannot release (canary, deny list, address guards). A bulk allow skips those rows.
+- Fixed: **Undo** in the tray's "What was blocked" list allowed the site. It is now **Remove allow** and takes the allow back.
+- Fixed: **Allow this site** on an agent's secret block stopped working when the agent restarted, and did nothing for a site already on the agent's list.
 
 ## 0.5.2 - Fewer false blocks under Protect computer (2026-12-12)
 

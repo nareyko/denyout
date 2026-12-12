@@ -36,6 +36,10 @@ function allowTitle(s: AllowState): string {
   return parts.join(" ");
 }
 
+/** What "Allow this site" does, said in every confirmation of it. */
+export const ALLOW_EFFECT =
+  "DenyOut will stop blocking this host, including secrets sent to it. Canary values stay blocked.";
+
 /** Shown beside an Allow button when only the computer-wide list has the host. */
 export function notForAgentNote(s?: AllowState): string {
   if (!s || s.scope || !s.profile_id || !s.computer) return "";
@@ -48,9 +52,12 @@ export function AllowStatus({
   busy,
   onAlways,
   onRemove,
+  listOnly,
 }: {
   state: AllowState;
   busy?: boolean;
+  /** The block is not about the list, so being on an agent's list does not release it. */
+  listOnly?: boolean;
   /** Offered when the allow is temporary. */
   onAlways?: () => void;
   onRemove: () => void;
@@ -61,7 +68,7 @@ export function AllowStatus({
       <span className="chip chip-green" title={allowTitle(state) || undefined}>
         {allowLabel(state)}
       </span>
-      {temporary && onAlways ? (
+      {(temporary || listOnly) && onAlways ? (
         <button className="btn" type="button" disabled={busy} onClick={onAlways}>
           Always allow
         </button>

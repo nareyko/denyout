@@ -108,10 +108,12 @@ type State struct {
 	PreferredAgent     string      `json:"preferred_agent,omitempty"`
 	CustomCommand      string      `json:"custom_command,omitempty"`
 	AlwaysAllowHosts   []string    `json:"always_allow_hosts,omitempty"`
+	NoInspectHosts     []string    `json:"no_inspect_hosts,omitempty"` // mirrors the helper policy
 	LastDenyHost       string      `json:"last_deny_host,omitempty"`
 	LastDenySummary    string      `json:"last_deny_summary,omitempty"`
 	LastDenyURL        string      `json:"last_deny_url,omitempty"`        // redacted
 	LastDenyProcess    string      `json:"last_deny_process,omitempty"`    // e.g. wrap:<profileID>
+	LastDenyReason     string      `json:"last_deny_reason,omitempty"`     // primary reason code
 	AskPausedUntil     string      `json:"ask_paused_until,omitempty"`     // RFC3339
 	WrapPIDs           []int       `json:"wrap_pids,omitempty"`            // for crash leftover detection
 	RememberedKeeps    []string    `json:"remembered_keeps,omitempty"`     // host|reason after Keep forever

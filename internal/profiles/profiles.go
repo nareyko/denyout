@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -20,13 +21,17 @@ import (
 
 // AgentProfile is a named wrap / optional Computer policy overlay.
 type AgentProfile struct {
-	ID               string        `yaml:"id" json:"id"`
-	Name             string        `yaml:"name" json:"name"`
-	Command          []string      `yaml:"command" json:"command"`
-	WorkDir          string        `yaml:"workdir,omitempty" json:"workdir,omitempty"`
-	Preset           string        `yaml:"preset" json:"preset"` // models | agent | none
-	ExtraAllow       []string      `yaml:"extra_allow,omitempty" json:"extra_allow,omitempty"`
-	PendingOnce      []string      `yaml:"pending_once,omitempty" json:"pending_once,omitempty"`
+	ID          string   `yaml:"id" json:"id"`
+	Name        string   `yaml:"name" json:"name"`
+	Command     []string `yaml:"command" json:"command"`
+	WorkDir     string   `yaml:"workdir,omitempty" json:"workdir,omitempty"`
+	Preset      string   `yaml:"preset" json:"preset"` // models | agent | none
+	ExtraAllow  []string `yaml:"extra_allow,omitempty" json:"extra_allow,omitempty"`
+	PendingOnce []string `yaml:"pending_once,omitempty" json:"pending_once,omitempty"`
+	// TrustedAllow marks ExtraAllow entries the user allowed from a block
+	// ("Allow this site"): no secret or threat checks there, as while the agent
+	// was running. Entries that are not on ExtraAllow have no effect.
+	TrustedAllow     []string      `yaml:"trusted_allow,omitempty" json:"trusted_allow,omitempty"`
 	AppliedPacks     []AppliedPack `yaml:"applied_packs,omitempty" json:"applied_packs,omitempty"`
 	AskMode          bool          `yaml:"ask_mode" json:"ask_mode"`
 	Notify           bool          `yaml:"notify" json:"notify"`
@@ -149,6 +154,8 @@ func LoadProfile(id string) (AgentProfile, error) {
 
 // SaveProfile writes a profile.
 func SaveProfile(p AgentProfile) error {
+	// Trust never outlives the list entry it belongs to.
+	p.TrustedAllow = slices.DeleteFunc(slices.Clone(p.TrustedAllow), func(h string) bool { return !p.Trusts(h) })
 	p.Name = NormalizeProfileName(p.Name)
 	if p.ID == "" {
 		p.ID = slugID(p.Name)
@@ -230,6 +237,16 @@ func (p *AgentProfile) DiscardPending() {
 	p.PendingOnce = nil
 }
 
+// Trusts reports whether the list entry host was allowed by the user from a block.
+func (p AgentProfile) Trusts(host string) bool {
+	on := func(list []string) bool {
+		return slices.ContainsFunc(list, func(h string) bool {
+			return strings.EqualFold(strings.TrimSpace(h), strings.TrimSpace(host))
+		})
+	}
+	return on(p.TrustedAllow) && on(p.ExtraAllow)
+}
+
 // PolicyConfig builds a denyout Config for this wrap profile.
 func (p AgentProfile) PolicyConfig() (*policy.Config, error) {
 	preset := strings.TrimSpace(p.Preset)
@@ -242,7 +259,11 @@ func (p AgentProfile) PolicyConfig() (*policy.Config, error) {
 	for _, h := range hosts {
 		h = strings.TrimSpace(h)
 		if h != "" {
-			rules = append(rules, policy.Rule{Host: h, Reason: "profile"})
+			reason := "profile"
+			if p.Trusts(h) {
+				reason = "user_always"
+			}
+			rules = append(rules, policy.Rule{Host: h, Reason: reason})
 		}
 	}
 	switch preset {

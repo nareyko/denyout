@@ -15,11 +15,11 @@ type DenialView struct {
 	PolicyProfile string   `json:"policy_profile,omitempty"`
 	Remembered    bool     `json:"remembered"`
 	// Explainable block (table: internal/explain).
-	Title      string `json:"title,omitempty"`       // short heading
-	Explain    string `json:"explain,omitempty"`     // what happened and why
-	Rule       string `json:"rule,omitempty"`        // which rule fired
-	Fix        string `json:"fix,omitempty"`         // safe next step
-	AllowHelps bool   `json:"allow_helps,omitempty"` // allowing the site releases this block
+	Title      string `json:"title,omitempty"`   // short heading
+	Explain    string `json:"explain,omitempty"` // what happened and why
+	Rule       string `json:"rule,omitempty"`    // which rule fired
+	Fix        string `json:"fix,omitempty"`     // safe next step
+	AllowHelps bool   `json:"allow_helps"`       // allowing the site releases this block
 	// Allow is what already allows the host for this program.
 	Allow AllowState `json:"allow"`
 }
@@ -35,29 +35,34 @@ type DenialQuery struct {
 
 // UISnapshot is top-bar / settings state for the Wails shell.
 type UISnapshot struct {
-	Version             string          `json:"version"`
-	Status              string          `json:"status"`
-	Mode                string          `json:"mode"` // safe | agents | off | session
-	ModeLabel           string          `json:"mode_label"`
-	ProtectionOn        bool            `json:"protection_on"`
-	Notify              bool            `json:"notify"`
-	NotifyLevel         string          `json:"notify_level"`
-	DecisionTimeoutSec  int             `json:"decision_timeout_sec"`
-	ReaskIntervalSec    int             `json:"reask_interval_sec"`
-	ProtectPausedUntil  string          `json:"protect_paused_until,omitempty"`
-	ProtectPauseLast    string          `json:"protect_pause_last,omitempty"`
-	TimedAllows         []TimedRule     `json:"timed_allows"`
-	TimedDenies         []TimedRule     `json:"timed_denies"`
-	AskMode             bool            `json:"ask_mode"`
-	PolicyProfile       string          `json:"policy_profile"`
-	Autostart           bool            `json:"autostart"`
-	AlwaysAllow         []string        `json:"always_allow"`
-	RememberedKeeps     []string        `json:"remembered_keeps"`
-	LastDenyHost        string          `json:"last_deny_host"`
-	LastDenyURL         string          `json:"last_deny_url"`
-	LastDenySummary     string          `json:"last_deny_summary"`
-	LastDenyProcess     string          `json:"last_deny_process,omitempty"`
-	LastDenyAllow       AllowState      `json:"last_deny_allow"`
+	Version            string      `json:"version"`
+	Status             string      `json:"status"`
+	Mode               string      `json:"mode"` // safe | agents | off | session
+	ModeLabel          string      `json:"mode_label"`
+	ProtectionOn       bool        `json:"protection_on"`
+	Notify             bool        `json:"notify"`
+	NotifyLevel        string      `json:"notify_level"`
+	DecisionTimeoutSec int         `json:"decision_timeout_sec"`
+	ReaskIntervalSec   int         `json:"reask_interval_sec"`
+	ProtectPausedUntil string      `json:"protect_paused_until,omitempty"`
+	ProtectPauseLast   string      `json:"protect_pause_last,omitempty"`
+	TimedAllows        []TimedRule `json:"timed_allows"`
+	TimedDenies        []TimedRule `json:"timed_denies"`
+	AskMode            bool        `json:"ask_mode"`
+	PolicyProfile      string      `json:"policy_profile"`
+	Autostart          bool        `json:"autostart"`
+	AlwaysAllow        []string    `json:"always_allow"`
+	RememberedKeeps    []string    `json:"remembered_keeps"`
+	LastDenyHost       string      `json:"last_deny_host"`
+	LastDenyURL        string      `json:"last_deny_url"`
+	LastDenySummary    string      `json:"last_deny_summary"`
+	LastDenyProcess    string      `json:"last_deny_process,omitempty"`
+	LastDenyAllow      AllowState  `json:"last_deny_allow"`
+	// LastDenyAllowHelps is false when allowing the site would not release that block.
+	LastDenyAllowHelps  bool            `json:"last_deny_allow_helps"`
+	CertTrouble         []string        `json:"cert_trouble,omitempty"`     // sites a program keeps refusing the certificate for
+	NoInspect           []string        `json:"no_inspect,omitempty"`       // sites that are not inspected
+	RestartPrograms     []string        `json:"restart_programs,omitempty"` // running since before the certificate
 	BlockedToday        int             `json:"blocked_today"`
 	YourSetupShown      bool            `json:"your_setup_shown"`
 	SetupDone           bool            `json:"setup_done"`

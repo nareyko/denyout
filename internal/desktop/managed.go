@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/nareyko/denyout/internal/proxy"
 	"io"
 	"os"
 	"os/exec"
@@ -111,6 +112,7 @@ func (a *App) desiredPolicy(base hostguard.Policy, st State) hostguard.Policy {
 		p.TimedAllow[h] = until.UTC()
 	}
 	p.Feeds, p.PollHours = base.Feeds, base.PollHours
+	p.NoInspect = slices.Clone(base.NoInspect) // the helper owns this list
 	if store := a.threatChecker(); store != nil {
 		status := store.Status()
 		p.Feeds = map[string]bool{}
@@ -150,6 +152,7 @@ func (a *App) adoptPolicy(p hostguard.Policy) {
 	}
 	slices.SortFunc(timed, func(x, y TimedRule) int { return strings.Compare(x.Host, y.Host) })
 	a.state.TimedAllows = timed
+	a.state.NoInspectHosts = slices.Clone(p.NoInspect)
 	st := a.state
 	a.mu.Unlock()
 	_ = SaveState(st)
@@ -239,6 +242,7 @@ func (a *App) startComputerManaged() error {
 		a.adoptPolicy(now.Policy)
 	}
 	a.markManagedLive(port)
+	a.notifyRestartPrograms()
 	a.refreshFailHelper()
 	ClearLastError()
 	if refused != nil {
@@ -508,6 +512,9 @@ func (a *App) followProxyLog(tail *logTail) {
 		}
 		if sink != nil {
 			_ = sink.Log(ev)
+		}
+		if ev.Verdict == "error" && slices.Contains(ev.Reasons, proxy.ReasonCertRejected) {
+			a.noteCertRejected(ev.Network.DestHost)
 		}
 		if ev.Verdict == "deny" && ev.Network.DestHost != "" {
 			a.managedDeny(ev)
