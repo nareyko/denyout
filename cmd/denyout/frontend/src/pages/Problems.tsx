@@ -33,6 +33,8 @@ export function Problems({
   const [protectOpen, setProtectOpen] = useState(false);
   const [protectBusy, setProtectBusy] = useState(false);
   const [protectAction, setProtectAction] = useState<"retry" | "enable" | "switch">("retry");
+  const [helperBusy, setHelperBusy] = useState(false);
+  const [helperErr, setHelperErr] = useState("");
 
   async function reload() {
     setP(await api.problems());
@@ -155,6 +157,10 @@ export function Problems({
               : p.threat_lists_warn
                 ? "Protect is off; phishing/malware lists still need a refresh (below)."
                 : "Turn on Protect computer from Home when you want browsing protection.";
+  if (!unhealthy && p.helper_outdated && p.protection_on && !agentsOnly && !sessionOn && !p.threat_lists_warn) {
+    summary = "Protect is on; the protection service needs an update.";
+    support = "Protect is running. Update the protection service below.";
+  }
   if (unhealthy) {
     if (p.tamper) {
       summary = "Protection was changed.";
@@ -347,6 +353,40 @@ export function Problems({
           </pre>
         )}
       </section>
+
+      {p.helper_outdated ? (
+        <section className="card" aria-busy={helperBusy}>
+          <h2>Protection service needs an update</h2>
+          <p className="muted">
+            This version of DenyOut has a security fix for the service that protects this computer.
+            Your system will ask for your password. Protection stays on, and your settings and
+            allowed sites stay the same.
+          </p>
+          <button
+            className="btn primary"
+            disabled={helperBusy}
+            onClick={() => {
+              setHelperBusy(true);
+              setHelperErr("");
+              void api
+                .updateHelper()
+                .then(() => {
+                  note("Protection service updated.");
+                  return reload();
+                })
+                .catch((e) => setHelperErr(String(e)))
+                .finally(() => setHelperBusy(false));
+            }}
+          >
+            {helperBusy ? "Updating..." : "Update"}
+          </button>
+          {helperErr ? (
+            <p className="warn-box" role="alert" style={{ marginTop: "0.65rem" }}>
+              {helperErr}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
 
       {p.update_available && (
         <section className="card">

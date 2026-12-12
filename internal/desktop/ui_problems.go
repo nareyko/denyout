@@ -9,6 +9,7 @@ import (
 // GetProblems returns Problems screen data.
 func (a *App) GetProblems() ProblemsView {
 	_ = a.ensureThreatStore(false)
+	outdated := helperOutdated()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	ca := filepath.Join(CADir(), "ca.crt")
@@ -43,6 +44,7 @@ func (a *App) GetProblems() ProblemsView {
 		ProtectionOn:        protectionOn,
 		Unhealthy:           unhealthy,
 		ThreatListsWarn:     a.threatNeedsAttentionLocked(),
+		HelperOutdated:      outdated,
 		LogDir:              LogDir(),
 		AuditPath:           AuditLogPath(),
 		Status:              a.status,

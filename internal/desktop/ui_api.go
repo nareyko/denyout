@@ -85,6 +85,7 @@ type UISnapshot struct {
 	ComputerAvailable   bool            `json:"computer_available"`
 	AgentsRunning       int             `json:"agents_running"`
 	ThreatListsWarn     bool            `json:"threat_lists_warn"` // lists on but missing/stale (not Protect failure)
+	HelperOutdated      bool            `json:"helper_outdated"`   // Linux protection service older than this app needs
 	Notice              string          `json:"notice,omitempty"`  // one-shot in-app note (e.g. legacy Session cleared)
 	QuietWhileAway      bool            `json:"quiet_while_away"`  // Stay quiet while locked/idle (default on)
 	Away                bool            `json:"away"`              // currently treated as Away
@@ -134,6 +135,7 @@ type ProblemsView struct {
 	ProtectionOn        bool        `json:"protection_on"`
 	Unhealthy           bool        `json:"unhealthy"`         // Protect intended on but broken
 	ThreatListsWarn     bool        `json:"threat_lists_warn"` // enabled lists missing/stale (not Protect failure)
+	HelperOutdated      bool        `json:"helper_outdated"`   // Linux protection service older than this app needs
 	LogDir              string      `json:"log_dir"`
 	AuditPath           string      `json:"audit_path"`
 	Status              string      `json:"status"`
