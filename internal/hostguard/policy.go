@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"regexp"
 	"slices"
 	"strconv"
@@ -26,6 +27,9 @@ const (
 // maxPolicyHosts bounds the allow list.
 const maxPolicyHosts = 2000
 
+// maxNoInspectHosts bounds the list of sites that are not inspected.
+const maxNoInspectHosts = 100
+
 // ErrAuthorizationRequired means the helper refused a change that needs an administrator.
 var ErrAuthorizationRequired = errors.New("administrator authorisation required")
 
@@ -46,6 +50,9 @@ type Policy struct {
 	PollHours    int                  `json:"poll_hours,omitempty"`
 	TUN          bool                 `json:"tun,omitempty"`
 	QUICMITM     bool                 `json:"quic_mitm,omitempty"`
+	// NoInspect lists sites whose TLS is passed through untouched: nothing sent there
+	// is scanned. Only the user adds to it, with an administrator's authorisation.
+	NoInspect []string `json:"no_inspect,omitempty"`
 }
 
 // ManagedStatus is the helper's report: the policy in force and whether Protect is on.
@@ -83,6 +90,7 @@ func (p Policy) clone() Policy {
 	p.Allow = slices.Clone(p.Allow)
 	p.TimedAllow = maps.Clone(p.TimedAllow)
 	p.Feeds = maps.Clone(p.Feeds)
+	p.NoInspect = slices.Clone(p.NoInspect)
 	return p
 }
 
@@ -105,7 +113,7 @@ func NormalizePolicyHost(h string) (string, bool) {
 //
 //	profile=browse|agent  ask=on|off  allow=HOST  unallow=HOST  allow-until=HOST@RFC3339
 //	quic=allow|block  fail=open|closed  feed:ID=on|off  poll=HOURS  tun=on|off
-//	quic-mitm=on|off  private=allow|block
+//	quic-mitm=on|off  private=allow|block  noinspect=HOST  inspect=HOST
 func (p *Policy) applyChange(token string) error {
 	key, val, ok := strings.Cut(token, "=")
 	if !ok {
@@ -180,6 +188,24 @@ func (p *Policy) applyChange(token string) error {
 		}
 		delete(p.TimedAllow, h)
 		p.Allow = slices.DeleteFunc(p.Allow, func(x string) bool { return x == h })
+	case "noinspect":
+		// One exact site: no wildcard, no address.
+		h, ok := NormalizePolicyHost(val)
+		if !ok || strings.HasPrefix(h, "*.") || net.ParseIP(h) != nil || !strings.Contains(h, ".") {
+			return bad
+		}
+		if !slices.Contains(p.NoInspect, h) {
+			if len(p.NoInspect) >= maxNoInspectHosts {
+				return fmt.Errorf("the list of sites that are not inspected is full")
+			}
+			p.NoInspect = append(p.NoInspect, h)
+		}
+	case "inspect":
+		h, ok := NormalizePolicyHost(val)
+		if !ok {
+			return bad
+		}
+		p.NoInspect = slices.DeleteFunc(p.NoInspect, func(x string) bool { return x == h })
 	case "allow-until":
 		host, ts, _ := strings.Cut(val, "@")
 		h, ok := NormalizePolicyHost(host)
@@ -220,6 +246,11 @@ func Weakens(old, next Policy, now time.Time) bool {
 	if (!old.AllowQUIC && next.AllowQUIC) || (!old.AllowPrivate && next.AllowPrivate) ||
 		(old.FailClosed && !next.FailClosed) || (!old.TUN && next.TUN) || (!old.QUICMITM && next.QUICMITM) {
 		return true
+	}
+	for _, h := range next.NoInspect {
+		if !slices.Contains(old.NoInspect, h) {
+			return true
+		}
 	}
 	for _, h := range next.Allow {
 		if !slices.Contains(old.Allow, h) {
@@ -280,6 +311,12 @@ func PolicyChanges(from, to Policy, now time.Time) []string {
 	}
 	for _, h := range to.Allow {
 		add(!slices.Contains(from.Allow, h), "allow="+h)
+	}
+	for _, h := range from.NoInspect {
+		add(!slices.Contains(to.NoInspect, h), "inspect="+h)
+	}
+	for _, h := range to.NoInspect {
+		add(!slices.Contains(from.NoInspect, h), "noinspect="+h)
 	}
 	for _, h := range slices.Sorted(maps.Keys(to.TimedAllow)) {
 		u, live := liveTimed(to, h)

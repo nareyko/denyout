@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -41,6 +42,8 @@ type Config struct {
 	SessionID  string
 	PolicyHash string
 	Version    string
+	// NoInspect are exact host names whose TLS is passed through without scanning.
+	NoInspect  []string
 	TLSMode    TLSMode
 	CA         *SessionCA
 	ListenHost string // default 127.0.0.1
@@ -268,7 +271,12 @@ func (s *Server) serveIntercept(conn net.Conn, rv policy.RequestView, host strin
 	})
 	_ = ic.SetDeadline(time.Now().Add(15 * time.Second)) // slowloris: bound the handshake
 	if err := tlsClient.Handshake(); err != nil {
-		s.logMitmError(rv, "mitm_handshake_failed", start)
+		reasons := []string{"mitm_handshake_failed"}
+		if clientRejectedCert(err) {
+			reasons = append(reasons, ReasonCertRejected)
+		}
+		rv.Inspection = "intercept"
+		s.logDecision(rv, policy.Decision{Verdict: "error", Reasons: reasons}, start)
 		_ = tlsClient.Close()
 		return
 	}
@@ -752,12 +760,29 @@ func (s *Server) useTLSPassthrough(host string) bool {
 	if s.cfg.TLSMode == TLSPassthrough || s.cfg.CA == nil {
 		return true
 	}
-	return TLSPassthroughHost(host)
+	h := strings.TrimSuffix(strings.ToLower(host), ".")
+	return slices.Contains(s.cfg.NoInspect, h) || TLSPassthroughHost(host)
 }
 
 func (s *Server) logMitmError(rv policy.RequestView, reason string, start time.Time) {
 	rv.Inspection = "intercept"
 	s.logDecision(rv, policy.Decision{Verdict: "error", Reasons: []string{reason}}, start)
+}
+
+// ReasonCertRejected marks a handshake the client ended because it does not trust the
+// certificate DenyOut presented.
+const ReasonCertRejected = "client_rejected_certificate"
+
+// clientRejectedCert reports a certificate alert from the client. A connection that was
+// only closed (an unused preconnect, say) does not count.
+func clientRejectedCert(err error) bool {
+	msg := err.Error()
+	for _, alert := range []string{"unknown certificate authority", "bad certificate", "unknown certificate"} {
+		if strings.Contains(msg, "remote error: tls: "+alert) {
+			return true
+		}
+	}
+	return false
 }
 
 // logUpgradeRefused is the cleartext counterpart of mitm_upgrade_unsupported.

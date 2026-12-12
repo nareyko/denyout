@@ -223,6 +223,9 @@ func (b *Bridge) UIRemoveTimedAllow(host string) error  { return b.app.UIRemoveT
 func (b *Bridge) UIRemoveScopedAllow(profileID, host string) error {
 	return b.app.UIRemoveScopedAllow(profileID, host)
 }
+func (b *Bridge) UISkipInspection(host string) error     { return b.app.UISkipInspection(host) }
+func (b *Bridge) UIInspectAgain(host string) error       { return b.app.UIInspectAgain(host) }
+func (b *Bridge) UIDismissCertTrouble(host string) error { return b.app.UIDismissCertTrouble(host) }
 func (b *Bridge) UIRemoveTimedDeny(host, reason string) error {
 	return b.app.UIRemoveTimedDeny(host, reason)
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ALLOW_EFFECT, AllowStatus, notForAgentNote, useRemoveAllow } from "../components/AllowControl";
+import { CertCard } from "../components/CertCard";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { PauseModal } from "../components/PauseModal";
 import { api, UISnapshot } from "../wails";
@@ -418,6 +419,8 @@ export function Home({
  ) : null}
 
  {removal.modal}
+
+      {snap ? <CertCard snap={snap} onChanged={onChanged} /> : null}
 
  {pauseOpen ? (
  <PauseModal

@@ -60,6 +60,9 @@ type UISnapshot struct {
 	LastDenyAllow      AllowState  `json:"last_deny_allow"`
 	// LastDenyAllowHelps is false when allowing the site would not release that block.
 	LastDenyAllowHelps  bool            `json:"last_deny_allow_helps"`
+	CertTrouble         []string        `json:"cert_trouble,omitempty"`     // sites a program keeps refusing the certificate for
+	NoInspect           []string        `json:"no_inspect,omitempty"`       // sites that are not inspected
+	RestartPrograms     []string        `json:"restart_programs,omitempty"` // running since before the certificate
 	BlockedToday        int             `json:"blocked_today"`
 	YourSetupShown      bool            `json:"your_setup_shown"`
 	SetupDone           bool            `json:"setup_done"`

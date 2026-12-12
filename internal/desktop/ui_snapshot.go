@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -33,6 +34,7 @@ func (a *App) GetUISnapshot() UISnapshot {
 	// Refresh fullscreen detect outside a.mu (probes may exec; presence has its own lock).
 	a.pollFullscreenOnce()
 	outdated := helperOutdated()
+	restart := a.restartPrograms() // takes a.mu itself
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	mode := uiModeLocked(a)
@@ -143,6 +145,9 @@ func (a *App) GetUISnapshot() UISnapshot {
 		LastDenyProcess:    lastProc,
 		LastDenyAllow:      a.allowStateLocked(lastHost, lastProc, nil),
 		LastDenyAllowHelps: allowReleases(a.state.LastDenyReason),
+		CertTrouble:        a.certs.hosts(),
+		NoInspect:          slices.Clone(a.state.NoInspectHosts),
+		RestartPrograms:    restart,
 		BlockedToday:       countBlockedToday(AuditLogPath(), time.Now()),
 		YourSetupShown:     a.state.YourSetupShown,
 		SetupDone:          a.state.SetupDone,

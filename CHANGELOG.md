@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Upgrade (Linux with Protect on)
+
+Update the protection service after upgrading: it has changed (revision 3).
+
+### Certificates
+
+- Changed: `NODE_EXTRA_CA_CERTS` is set at the first Protect On and stays until you uninstall, so Claude Code and other Node tools no longer fail after Protect is switched off and on. Node therefore keeps trusting the DenyOut certificate while Protect is off. On Linux it is also written to `/etc/environment`, for cron and SSH, unless you set the variable yourself.
+- New: after Protect On, DenyOut names running programs that started before its certificate was installed, so you can restart them.
+- New: when a program keeps refusing the certificate for a site, DenyOut tells you. You can choose **Do not inspect** for that site (asks for your password). Nothing sent to such a site is scanned. DenyOut never does this on its own.
+
 ### Desktop app
 
 - Fixed: History and Home kept offering **Allow this site** for a site that was already allowed. They now show **Allowed**, **Allowed until HH:MM** or the agent's equivalent, with **Remove** beside it. An agent's block counts as allowed only if that agent has the site: the computer-wide list does not reach agents.

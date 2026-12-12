@@ -108,6 +108,7 @@ type State struct {
 	PreferredAgent     string      `json:"preferred_agent,omitempty"`
 	CustomCommand      string      `json:"custom_command,omitempty"`
 	AlwaysAllowHosts   []string    `json:"always_allow_hosts,omitempty"`
+	NoInspectHosts     []string    `json:"no_inspect_hosts,omitempty"` // mirrors the helper policy
 	LastDenyHost       string      `json:"last_deny_host,omitempty"`
 	LastDenySummary    string      `json:"last_deny_summary,omitempty"`
 	LastDenyURL        string      `json:"last_deny_url,omitempty"`        // redacted

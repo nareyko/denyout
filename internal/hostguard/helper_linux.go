@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"os/user"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -359,6 +360,10 @@ func InstallHelper(ownerUID int) error {
 	if _, err := ensureManagedCA(); err != nil {
 		return err
 	}
+	// Cron and SSH sessions do not see the desktop session's variables.
+	if err := setSystemNodeCA(systemEnvironment, managedCACert(), ownerEnvFiles(ownerUID)); err != nil {
+		fmt.Fprintf(os.Stderr, "denyout: NODE_EXTRA_CA_CERTS in %s: %v\n", systemEnvironment, err)
+	}
 	dropOldCapabilities(self, ownerUID)
 	// Files of the previous design.
 	for _, n := range []string{"trusted_ca.crt", "trusted_ca.key"} {
@@ -538,6 +543,9 @@ func UninstallHelper() error {
 func removeHelperFiles() {
 	_ = removeRedirect(Spec{}) // also the hand-over guard
 	_ = trustStore.Remove()
+	if err := removeSystemNodeCA(systemEnvironment); err != nil {
+		fmt.Fprintf(os.Stderr, "denyout: NODE_EXTRA_CA_CERTS in %s: %v\n", systemEnvironment, err)
+	}
 	for _, p := range []string{helperUnitPath, helperSockPath, helperStateFile, polkitActionPath} {
 		_ = os.Remove(p)
 	}
@@ -720,4 +728,16 @@ func suppressedSpec(s Spec) Spec {
 	s.TunV6Guard = true
 	s.TunV6DropQUIC = wantBlockQUIC
 	return s
+}
+
+// systemEnvironment is read by PAM. Tests replace it.
+var systemEnvironment = "/etc/environment"
+
+// ownerEnvFiles are the other places the owner or the system may set variables.
+func ownerEnvFiles(uid int) []string {
+	out := []string{"/etc/environment.d/*.conf", "/usr/local/lib/environment.d/*.conf", "/usr/lib/environment.d/*.conf"}
+	if u, err := user.LookupId(strconv.Itoa(uid)); err == nil {
+		out = append(out, filepath.Join(u.HomeDir, ".config", "environment.d", "*.conf"))
+	}
+	return out
 }
