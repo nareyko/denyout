@@ -417,7 +417,8 @@ func main() {
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},
-		BackgroundColour: &options.RGBA{R: 246, G: 247, B: 249, A: 255},
+		// Same as the page body (--bg, #ffffff in frontend/src/styles/tokens.css), so the window does not flash before the UI paints.
+		BackgroundColour: &options.RGBA{R: 255, G: 255, B: 255, A: 255},
 		OnStartup:        bridge.startup,
 		OnBeforeClose: func(ctx context.Context) (prevent bool) {
 			bridge.mu.Lock()
