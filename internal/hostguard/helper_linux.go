@@ -272,6 +272,8 @@ func helperCaps() (CapsReply, error) {
 		return CapsReply{}, fmt.Errorf("%w: %v", ErrHelperUnavailable, err)
 	}
 	defer c.Close()
+	// The desktop asks on every refresh: a stuck helper must not stall it.
+	_ = c.SetDeadline(time.Now().Add(2 * time.Second))
 	if _, err := c.Write([]byte("caps 0 0 -\n")); err != nil {
 		return CapsReply{}, err
 	}
@@ -332,6 +334,12 @@ func InstallHelper(ownerUID int) error {
 	if err != nil {
 		return err
 	}
+	// One installer at a time, from before the binary is copied until the hand-over ends.
+	unlock, err := lockInstall(2 * handOverTimeout)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	guardUIDs := handoverUIDs(ownerUID) // before the owner file is rewritten below
 	acc, err := ensureProxyAccount(ownerUID)
 	if err != nil {
@@ -381,7 +389,13 @@ WantedBy=multi-user.target
 	privexec.Best("systemctl", "daemon-reload")
 	privexec.Best("systemctl", "enable", helperUnitName)
 	// Protect is on: keep web traffic blocked while the helper is replaced.
-	guarded := protectRulesActive() && installHandoverGuard(guardUIDs) == nil
+	stopGuard := func() {}
+	guarded := false
+	if protectRulesActive() {
+		if stop, gerr := holdHandoverGuard(guardUIDs); gerr == nil {
+			stopGuard, guarded = stop, true
+		}
+	}
 	if err := privexec.Run("systemctl", "restart", helperUnitName); err != nil {
 		// Fallback: run serve in background if systemd unavailable (dev containers).
 		stopUnmanagedHelpers()
@@ -392,8 +406,10 @@ WantedBy=multi-user.target
 		_ = cmd.Start()
 	}
 	err = waitForHelper(handOverTimeout)
+	stopGuard()
 	// The new helper has restored Protect (or applied the fail policy) before it
-	// answers. If it never answers, traffic stays blocked only under fail closed.
+	// answers. If it never answers, fail closed keeps traffic blocked until the guard
+	// expires (handoverTTL).
 	if guarded && (err == nil || !fx.loadPolicy().FailClosed) {
 		removeHandoverGuard()
 	}
@@ -520,8 +536,7 @@ func UninstallHelper() error {
 
 // removeHelperFiles deletes everything the helper created.
 func removeHelperFiles() {
-	_ = removeRedirect(Spec{})
-	removeHandoverGuard()
+	_ = removeRedirect(Spec{}) // also the hand-over guard
 	_ = trustStore.Remove()
 	for _, p := range []string{helperUnitPath, helperSockPath, helperStateFile, polkitActionPath} {
 		_ = os.Remove(p)
@@ -579,8 +594,8 @@ func ServeHelper() error {
 		helperOpMu.Lock()
 		_ = tun.GlobalRuntime().StopReal()
 		_ = tun.RemoveVPNEgress()
-		_ = removeRedirect(Spec{})
-		managedProxy.Stop() // the state file stays: the next start restores Protect
+		_ = removeRedirectRules() // not an installer's hand-over guard
+		managedProxy.Stop()       // the state file stays: the next start restores Protect
 		_ = os.Remove(helperSockPath)
 		helperOpMu.Unlock()
 		_ = ln.Close()

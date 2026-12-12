@@ -13,6 +13,10 @@ import (
 // than the running helper. Nothing was changed and no password was asked.
 var ErrHelperSourceOutdated = errors.New("denyout-cli is not newer than the running protection service")
 
+// ErrHelperUpdateFailed means the installation ran with administrator rights and
+// failed. Web traffic may be blocked for a short time (the hand-over guard expires).
+var ErrHelperUpdateFailed = errors.New("the protection service update failed")
+
 // ErrHelperUpdateNotApplied means the update ran but the helper still reports an old
 // revision. It is not retried.
 var ErrHelperUpdateNotApplied = errors.New("the protection service did not update")
@@ -107,13 +111,13 @@ func (u helperUpdater) run(ownerUID int) (bool, error) {
 		err = u.install(ownerUID)
 	} else {
 		err = u.elevate(src, []string{"hostctl", "helper-install", "--uid", strconv.Itoa(ownerUID), "--no-elevate"})
-		if errors.Is(err, ErrNeedsAdmin) {
-			// Cancelled or refused: the old helper is untouched and keeps protecting.
+		if errors.Is(err, ErrElevationRefused) {
+			// Cancelled or refused: nothing ran; the old helper keeps protecting.
 			return false, fmt.Errorf("%w: %w", ErrNotAuthorized, err)
 		}
 	}
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("%w: %w", ErrHelperUpdateFailed, err)
 	}
 	deadline := time.Now().Add(u.settle)
 	for {

@@ -2,6 +2,7 @@ package hostguard
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -164,13 +165,24 @@ func TestUpdateHelperRefusesOldSource(t *testing.T) {
 }
 
 func TestUpdateHelperCancelKeepsOldHelper(t *testing.T) {
-	f := &fakeUpdate{revs: []int{0}, src: "/x/denyout-cli", srcRev: 1, elevErr: ErrNeedsAdmin}
+	f := &fakeUpdate{revs: []int{0}, src: "/x/denyout-cli", srcRev: 1,
+		elevErr: fmt.Errorf("%w (linux): %w: sudo: a password is required", ErrNeedsAdmin, ErrElevationRefused)}
 	ok, err := f.updater().run(1000)
 	if ok || !errors.Is(err, ErrNotAuthorized) || len(f.elevated) != 1 || f.installs != 0 {
 		t.Fatal(ok, err, f.elevated, f.installs)
 	}
 	if !checkRevision(f.updater().caps).Outdated {
 		t.Fatal("notice must stay after cancel")
+	}
+}
+
+// The command ran as root and failed: that is not "cancelled".
+func TestUpdateHelperFailedInstallIsNotCancel(t *testing.T) {
+	f := &fakeUpdate{revs: []int{0}, src: "/x/denyout-cli", srcRev: 1,
+		elevErr: fmt.Errorf("%w (linux): denyout-cli hostctl helper-install: the helper did not start", ErrNeedsAdmin)}
+	ok, err := f.updater().run(1000)
+	if ok || !errors.Is(err, ErrHelperUpdateFailed) || errors.Is(err, ErrNotAuthorized) || len(f.elevated) != 1 {
+		t.Fatal(ok, err, f.elevated)
 	}
 }
 
