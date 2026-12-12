@@ -1,8 +1,11 @@
 package desktop
 
 import (
+	"fmt"
 	"strings"
 	"time"
+
+	"github.com/nareyko/denyout/internal/hostguard"
 )
 
 func (a *App) rememberKeep(host, reason string) {
@@ -103,6 +106,18 @@ func (a *App) addTimedDeny(host, reason string, d time.Duration) {
 func (a *App) addTimedAllow(host string, d time.Duration) error {
 	exp := time.Now().Add(d).UTC().Format(time.RFC3339)
 	h := strings.ToLower(strings.TrimSpace(host))
+	if a.managedLive() {
+		// One policy change on the running helper; recorded only once it is accepted.
+		n, ok := hostguard.NormalizePolicyHost(h)
+		if !ok {
+			return fmt.Errorf("%q cannot be allowed", host)
+		}
+		if err := a.changeManagedPolicy([]string{"allow-until=" + n + "@" + exp}); err != nil {
+			return err
+		}
+		LogBlock("timed_allow", map[string]any{"host": n, "until": exp})
+		return nil
+	}
 	a.mu.Lock()
 	out := a.state.TimedAllows[:0]
 	for _, t := range a.state.TimedAllows {

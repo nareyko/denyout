@@ -7,6 +7,7 @@ import (
 
 	"github.com/nareyko/denyout/internal/audit"
 	"github.com/nareyko/denyout/internal/explain"
+	"github.com/nareyko/denyout/internal/hostguard"
 	"github.com/nareyko/denyout/internal/notify"
 )
 
@@ -56,26 +57,45 @@ func (a *App) UIUndoLastAlwaysAllow() (string, error) {
 	return "Undid always-allow: " + last, nil
 }
 
-// UIBulkAlwaysAllow adds many hosts to Always allow.
+// UIBulkAlwaysAllow adds many hosts to Always allow as one change, so the root helper
+// asks for authorisation at most once. Hosts that cannot be allowed are reported and
+// the rest still go through; a refused or failed change allows none of them.
 // Returns a summary; error when any host failed (including partial success).
 func (a *App) UIBulkAlwaysAllow(hosts []string) (string, error) {
 	seen := map[string]bool{}
-	var okN int
-	var failed []string
+	var valid, failed []string
 	var last error
+	managed := helper.managed()
 	for _, h := range hosts {
 		h = strings.ToLower(strings.TrimSpace(h))
 		if h == "" || seen[h] {
 			continue
 		}
 		seen[h] = true
-		if err := a.UIAlwaysAllowHost(h, ""); err != nil {
-			last = err
+		if isIPLiteral(h) {
+			last = fmt.Errorf("raw IP addresses cannot be always-allowed; Safe browse already allows public IPs")
 			failed = append(failed, h)
 			continue
 		}
-		okN++
+		if _, ok := hostguard.NormalizePolicyHost(h); managed && !ok {
+			last = fmt.Errorf("%q cannot be allowed", h)
+			failed = append(failed, h)
+			continue
+		}
+		valid = append(valid, h)
 	}
+	if len(valid) > 0 {
+		if err := a.persistAlwaysHostsFrom(valid, "bulk"); err != nil {
+			last = err
+			failed = append(failed, valid...)
+			valid = nil
+		}
+	}
+	for _, h := range valid {
+		a.forgetKeepsForHost(h)
+		a.allowHostOnRunningWraps(h)
+	}
+	okN := len(valid)
 	if okN > 0 {
 		LogBlock("bulk_always_allow", map[string]any{"count_ok": okN, "failed": failed})
 	}
@@ -86,10 +106,11 @@ func (a *App) UIBulkAlwaysAllow(hosts []string) (string, error) {
 		return fmt.Sprintf("Allowed %d site(s).", okN), nil
 	}
 	msg := fmt.Sprintf("Allowed %d of %d. Failed: %s", okN, okN+len(failed), strings.Join(failed, ", "))
-	if last != nil {
-		msg += " (" + last.Error() + ")"
+	if last == nil {
+		return msg, fmt.Errorf("%s", msg)
 	}
-	return msg, fmt.Errorf("%s", msg)
+	msg += " (" + last.Error() + ")"
+	return msg, fmt.Errorf("Allowed %d of %d. Failed: %s (%w)", okN, okN+len(failed), strings.Join(failed, ", "), last)
 }
 
 // activeTimedRulesLocked returns only unexpired timed allow/deny rows for the UI.
@@ -225,13 +246,13 @@ func (a *App) UIAlwaysAllowHostFrom(host, reason, process string) error {
 	if isIPLiteral(host) {
 		return fmt.Errorf("raw IP addresses cannot be always-allowed; Safe browse already allows public IPs")
 	}
+	if err := a.persistAlwaysHostFrom(host, "history"); err != nil {
+		return err // not allowed: keep everything else as it was too
+	}
 	if reason != "" {
 		a.forgetKeep(host, reason)
 	} else {
 		a.forgetKeepsForHost(host)
-	}
-	if err := a.persistAlwaysHostFrom(host, "history"); err != nil {
-		return err
 	}
 	// Also unblock any running My agents wraps for this host.
 	a.allowHostOnRunningWraps(host)

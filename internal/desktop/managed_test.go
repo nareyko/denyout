@@ -20,6 +20,9 @@ type fakeHelper struct {
 	changes [][]string
 
 	certutilAsked int // enables that were to install certutil
+	prompts       int // changes that needed an administrator: one password prompt each
+	enables       int // Protect On (apply) requests
+	onChange      func([]string)
 }
 
 func useFakeHelper(t *testing.T, f *fakeHelper) {
@@ -35,17 +38,24 @@ func useFakeHelper(t *testing.T, f *fakeHelper) {
 		managed: func() bool { return true },
 		status:  func() (hostguard.ManagedStatus, error) { return f.st, nil },
 		enable: func(int, []string) (int, error) {
+			f.enables++
 			f.st.Enabled, f.st.Port = true, 18443
 			return 18443, nil
 		},
 		change: func(c []string) error {
 			f.changes = append(f.changes, c)
+			if f.onChange != nil {
+				f.onChange(c)
+			}
 			next, err := f.st.Policy.With(c)
 			if err != nil {
 				return err
 			}
-			if hostguard.Weakens(f.st.Policy, next, time.Now()) && !f.approve {
-				return hostguard.ErrNotAuthorized
+			if hostguard.Weakens(f.st.Policy, next, time.Now()) {
+				f.prompts++
+				if !f.approve {
+					return hostguard.ErrNotAuthorized
+				}
 			}
 			f.st.Policy = next
 			return nil

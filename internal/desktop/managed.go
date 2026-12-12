@@ -248,6 +248,40 @@ func (a *App) startComputerManaged() error {
 	return refused
 }
 
+// managedLive reports whether the root helper is protecting this computer for us, so a
+// policy change can go to it directly.
+func (a *App) managedLive() bool {
+	if !helper.managed() {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.proxyd != nil && a.session == nil
+}
+
+// changeManagedPolicy sends changes to the helper as one policy change while Protect
+// stays on: at most one administrator prompt, and the helper switches its proxy over in
+// place, so filtering does not stop. The settings then show what the helper enforces;
+// nothing is recorded before the helper accepted the change. A refusal returns
+// hostguard.ErrNotAuthorized with nothing changed.
+func (a *App) changeManagedPolicy(changes []string) error {
+	if len(changes) == 0 {
+		return nil
+	}
+	a.managedMu.Lock()
+	defer a.managedMu.Unlock()
+	err := helper.change(changes)
+	if st, serr := helper.status(); serr == nil {
+		a.managedSeen = &st
+		a.adoptPolicy(st.Policy)
+	}
+	if errors.Is(err, hostguard.ErrNotAuthorized) {
+		LogEvent("policy_change_refused", nil)
+		notify.Info("DenyOut", "Not authorised: your protection settings were not changed.")
+	}
+	return err
+}
+
 func (a *App) protectStartFailed(err error) error {
 	a.setStatus("Needs admin")
 	// Test/CI elevate skip is not a user password cancel, so do not stick Off (unavailable).
