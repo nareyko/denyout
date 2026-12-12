@@ -123,19 +123,18 @@ func TestUserAllowAllSkipsCookieSecret(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Without Book B allow: a session cookie going back to its site is ordinary browsing
-	// (see browse_test.go); the same value in another header still denies.
+	// Without Book B allow: Cookie secret shape still denies on Safe desktop.
 	eng := policy.NewEngine(cfg)
 	d := eng.Evaluate(policy.RequestView{
 		DestHost: "claude.ai",
 		DestPort: 443,
 		RawURL:   "https://claude.ai/api/x",
 		Headers: map[string][]string{
-			"X-Session-Note": {"sk-denyouttest000000000000000"},
+			"Cookie": {"sessionKey=sk-denyouttest000000000000000"},
 		},
 	})
 	if d.Verdict != "deny" {
-		t.Fatalf("browse without Always allow must still deny a secret in another header, got %+v", d)
+		t.Fatalf("browse without Always allow must still deny Cookie secret, got %+v", d)
 	}
 
 	cfg.Allow = append(cfg.Allow, policy.Rule{Host: "claude.ai", Reason: "user_always"})

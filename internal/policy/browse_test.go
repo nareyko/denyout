@@ -8,8 +8,9 @@ import (
 
 // Token-shaped test values, not real credentials.
 const (
-	testJWT    = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signaturepartgoeshere000"
-	testPrefix = "sk-denyouttest000000000000000"
+	testJWT     = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.signaturepartgoeshere000"
+	testPrefix  = "sk-denyouttest000000000000000"
+	testSession = "sk-ant-sid01-denyouttest000000000000000"
 )
 
 func TestBrowsingSessionTokens(t *testing.T) {
@@ -35,18 +36,24 @@ func TestBrowsingSessionTokens(t *testing.T) {
 		rv   policy.RequestView
 		want string
 	}{
-		{"cookie back to its site", req("claude.ai", "/v1/code", map[string][]string{"Cookie": {"s=" + testJWT + "; k=" + testPrefix}}, ""), "allow"},
+		{"JWT session cookie", req("chatgpt.com", "/backend-api/x", map[string][]string{"Cookie": {"s=" + testJWT}}, ""), "allow"},
+		{"claude.ai session key cookie", req("claude.ai", "/v1/code", map[string][]string{"Cookie": {"sessionKey=" + testSession}}, ""), "allow"},
+		{"claude session key sent elsewhere", req("evil.example", "/", map[string][]string{"Cookie": {"sessionKey=" + testSession}}, ""), "deny"},
+		{"another key beside the claude session", req("claude.ai", "/x", map[string][]string{"Cookie": {"a=" + testSession + "; b=" + testPrefix}}, ""), "deny"},
+		{"API key in a cookie", req("evil.example", "/", map[string][]string{"Cookie": {"k=" + testPrefix}}, ""), "deny"},
 		{"session refresh from own site", req("api.shop.example.com", "/api/auth/v1/refresh", from("https://www.shop.example.com"), refresh), "allow"},
-		{"same JWT to another site", req("collect.attacker.net", "/c", from("https://www.shop.example.com"), refresh), "deny"},
+		{"own site but not a sign-in path", req("docs.shop.example.com", "/forms/formResponse", from("https://mail.shop.example.com"), refresh), "deny"},
+		{"same JWT to another site", req("collect.attacker.net", "/auth", from("https://www.shop.example.com"), refresh), "deny"},
 		{"no origin", req("api.shop.example.com", "/api/auth", nil, refresh), "deny"},
 		{"plain http origin", req("api.shop.example.com", "/api/auth", from("http://shop.example.com"), refresh), "deny"},
-		{"shared suffix is not one site", req("evil.github.io", "/c", from("https://victim.github.io"), refresh), "deny"},
-		{"API key to own site still blocked", req("api.shop.example.com", "/x", from("https://shop.example.com"), testPrefix), "deny"},
+		{"shared suffix is not one site", req("evil.github.io", "/auth", from("https://victim.github.io"), refresh), "deny"},
+		{"API key to own site still blocked", req("api.shop.example.com", "/auth", from("https://shop.example.com"), testPrefix), "deny"},
 		{"chrome sync", req("clients4.google.com", "/chrome-sync/command/", nil, testPrefix), "allow"},
 		{"same host, other path", req("clients4.google.com", "/upload", nil, testPrefix), "deny"},
-		{"dot-dot does not reach the exemption", req("clients4.google.com", "/chrome-sync/../upload", nil, testPrefix), "deny"},
+		{"dot-dot does not reach the exemption", req("clients4.google.com", "/chrome-sync/command/../../upload", nil, testPrefix), "deny"},
 		{"intercom messenger", req("api-iam.intercom.io", "/messenger/web/ping", from("https://shop.example.com"), testJWT), "allow"},
-		{"token in an authorization header elsewhere is unchanged", req("evil.example", "/", map[string][]string{"X-Note": {testPrefix}}, ""), "deny"},
+		{"API key to intercom", req("api-iam.intercom.io", "/messenger/web/ping", nil, testPrefix), "deny"},
+		{"token in another header is unchanged", req("evil.example", "/", map[string][]string{"X-Note": {testPrefix}}, ""), "deny"},
 	}
 	for _, tc := range cases {
 		if d := policy.NewEngine(browse).Evaluate(tc.rv); d.Verdict != tc.want {

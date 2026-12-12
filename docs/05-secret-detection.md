@@ -16,13 +16,13 @@ This is **not** a general DLP product. It is a high-precision seatbelt for agent
 | Userinfo (`user:pass@host`) | if present in URL | ✓ |
 | Headers (`Authorization`, `Cookie`, `X-Api-Key`, ...) | ✗ | ✓ hard deny (`secret_in_header`). Auth-like headers to **allowlisted** hosts allowed (API calls). **Book B** Always / Once (`user_always` / `user_once` — desktop **Allow this site**) is allow-all for that host: non-canary header/URL/body secrets are not denied (session Cookie FP fix). Pack/preset allows do **not** get that trust. Canaries always deny |
 
-In **Protect computer** (Browse, blocklist mode) ordinary signed-in browsing is not treated as a leak. Token shapes are ignored in three places; canaries and user patterns are not, and no other mode changes:
+In **blocklist mode** (Protect computer, Browse) ordinary signed-in browsing is not treated as a leak. Token shapes are ignored only here; canaries, user patterns, API keys, private keys and connection strings elsewhere are still denied:
 
-- the `Cookie` header, since a browser only sends a cookie back to the site that set it;
-- a JWT in a request body whose `Origin` is an `https` page of the same registrable domain (sign-in, session refresh);
-- a few endpoints that send tokens in their own protocol (Chrome sync, the Intercom messenger, the Cloudflare challenge).
+- a JWT in the `Cookie` header, and on `claude.ai` its own session key cookie;
+- a JWT in the body of a sign-in or session refresh call (`auth`, `token`, `refresh`, `login`, `session` in the path) whose `https` `Origin` has the same registrable domain;
+- Chrome sync, the Intercom messenger (JWT only) and the Cloudflare challenge.
 
-Residual: in Browse, a program on this computer can send a token in a `Cookie` header, or forge `Origin`, and will not be stopped. Agents and `denyout run` keep the strict rules.
+Residual: whoever sends a request chooses the address and `Origin`, so a program that means to get a JWT out can shape a request that passes. These rules separate honest traffic from a stray token; they are not a barrier against malware. Agent mode keeps the strict rules; `denyout run` does too unless its config sets `mode: blocklist`.
 | Body prefix | ✗ | ✓ hard deny (`secret_in_body`), first `body_scan_max_bytes` of json/form/text. Same Book B allow-all exception as headers |
 
 Fragment (`#...`) is not sent to servers. **MAY** still appear in some client logs - out of scope unless visible to proxy.
