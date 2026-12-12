@@ -58,7 +58,7 @@ jobs:
           case "$tag" in *[!A-Za-z0-9._-]*) echo "invalid tag" >&2; exit 1;; esac
           [ -n "$tag" ] || tag=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=1" -q '.[0].tag_name')
           [ -n "$tag" ] || { echo "no release found" >&2; exit 1; }
-          # release.yml (CLI archives) and release-desktop.yml (GUI) run in parallel: wait for both.
+          # A published release is complete; this wait covers a manual run while assets upload.
           ver="${tag#v}"
           for i in $(seq 1 40); do
             names=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}" -q '.assets[].name' 2>/dev/null || true)
