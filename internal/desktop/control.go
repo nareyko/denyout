@@ -216,17 +216,28 @@ func (a *App) persistAlwaysHostsFrom(hosts []string, source string) error {
 	a.mu.Lock()
 	var added []string
 	for _, h := range want {
-		if !slices.Contains(a.state.AlwaysAllowHosts, h) {
+		if !containsFold(a.state.AlwaysAllowHosts, h) {
 			a.state.AlwaysAllowHosts = append(a.state.AlwaysAllowHosts, h)
 			added = append(added, h)
 		}
 	}
+	// Always allow replaces a timed one, as in the helper's policy.
+	timedBefore := slices.Clone(a.state.TimedAllows)
+	a.state.TimedAllows = slices.DeleteFunc(a.state.TimedAllows, func(t TimedRule) bool {
+		return containsFold(want, strings.TrimSpace(t.Host))
+	})
 	st := a.state
 	sess := a.session
 	wasProxy := a.proxyd != nil
 	a.mu.Unlock()
-	if err := SaveState(st); err != nil {
+	rollback := func() {
+		a.mu.Lock()
+		a.state.TimedAllows = timedBefore
+		a.mu.Unlock()
 		a.dropAlwaysHosts(added)
+	}
+	if err := SaveState(st); err != nil {
+		rollback()
 		return err
 	}
 	switch {
@@ -234,12 +245,12 @@ func (a *App) persistAlwaysHostsFrom(hosts []string, source string) error {
 		for _, h := range want {
 			sess.AllowHost(h, "user_always")
 		}
-	case wasProxy:
+	case wasProxy && len(added) > 0: // nothing new: no restart, no password prompt
 		// Protect computer without the root helper: Always-allow reaches proxyd only
 		// through DENYOUT_ALWAYS_ALLOW on a restart.
 		_ = a.stopComputerOpts(true, false)
 		if err := a.startComputer(); err != nil {
-			a.dropAlwaysHosts(added)
+			rollback()
 			return err
 		}
 	}
@@ -302,6 +313,10 @@ func (a *App) removeAlwaysHost(host string) error {
 func (a *App) removeAlwaysHostFrom(host, source string) error {
 	host = strings.TrimSpace(host)
 	a.mu.Lock()
+	if !containsFold(a.state.AlwaysAllowHosts, host) {
+		a.mu.Unlock()
+		return nil // already removed: no restart
+	}
 	out := a.state.AlwaysAllowHosts[:0]
 	for _, h := range a.state.AlwaysAllowHosts {
 		if !strings.EqualFold(h, host) {

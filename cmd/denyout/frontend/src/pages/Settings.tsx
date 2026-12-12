@@ -3,6 +3,8 @@ import { ConfirmModal } from "../components/ConfirmModal";
 import { PauseModal } from "../components/PauseModal";
 import { Tip, tipGone } from "../components/Tip";
 import { humanReasonLabel as humanKeepReason } from "../reasonLabels";
+import { removalConfirm } from "../components/AllowControl";
+import { formatUntil } from "../formatUntil";
 import { api, ThreatListsView, UISnapshot } from "../wails";
 
 type Tab = "basic" | "advanced";
@@ -323,6 +325,42 @@ export function Settings({
  );
  const dismissed = snap.dismissed_tips;
 
+ function removeAllow(
+ state: { scope: "always" | "timed"; entry: string },
+ run: () => Promise<void>,
+ ) {
+ const c = removalConfirm(state, snap);
+ if (c) setExtraConfirm({ ...c, run });
+ else void run().catch((e) => fail(e));
+ }
+
+ function addAllow() {
+ const h = addAllowHost.trim().toLowerCase().replace(/\.+$/, "");
+ if (!h) return;
+ // Already on the list: say so instead of confirming a restart that changes nothing.
+ if ((snap?.always_allow || []).some((x) => x.toLowerCase() === h)) {
+ setAddAllowHost("");
+ note(h + " is already allowed.");
+ return;
+ }
+ const run = () =>
+ api.alwaysAllow(h, "").then(() => {
+ setAddAllowHost("");
+ note("Allowed " + h);
+ return reload();
+ });
+ if (computerLive) {
+ setExtraConfirm({
+ title: `Allow ${h}?`,
+ body: `Adding this allow while ${computerLiveNoun} is on restarts protection (may ask for a password).`,
+ confirmLabel: "Add and restart",
+ run,
+ });
+ return;
+ }
+ void run().catch((e) => fail(e));
+ }
+
  function enableAgentsOnly() {
  const running = snap?.agents_running || 0;
  const wraps =
@@ -392,7 +430,7 @@ export function Settings({
      : snap.mode === "session"
        ? "Session"
        : pausedUntilLabel
-         ? `${pauseNoun} paused until ${formatExpiry(pausedUntilLabel)}`
+         ? `${pauseNoun} paused until ${formatUntil(pausedUntilLabel)}`
          : foreverOffLabel
            ? intentAgents
              ? "Agents only off until you turn it on"
@@ -1926,19 +1964,9 @@ export function Settings({
  <span className="mono">{h}</span>
  <button
  className="btn danger"
- onClick={() => {
-  const run = () => api.removeAlways(h).then(reload);
-  if (computerLive) {
-   setExtraConfirm({
-    title: `Remove allow for ${h}?`,
-    body: `Removing this allow while ${computerLiveNoun} is on restarts protection (may ask for a password).`,
-    confirmLabel: "Remove and restart",
-    run,
-   });
-   return;
-  }
-  void run().catch((e) => fail(e));
- }}
+ onClick={() =>
+ removeAllow({ scope: "always", entry: h }, () => api.removeAlways(h).then(reload))
+ }
  >
  Remove
  </button>
@@ -1955,50 +1983,10 @@ export function Settings({
  onKeyDown={(e) => {
  if (e.key !== "Enter") return;
  e.preventDefault();
- const h = addAllowHost.trim().toLowerCase();
- if (!h) return;
- const run = () =>
-  api.alwaysAllow(h, "").then(() => {
-   setAddAllowHost("");
-   note("Allowed " + h);
-   return reload();
-  });
- if (computerLive) {
-  setExtraConfirm({
-   title: `Allow ${h}?`,
-   body: `Adding this allow while ${computerLiveNoun} is on restarts protection (may ask for a password).`,
-   confirmLabel: "Add and restart",
-   run,
-  });
-  return;
- }
- void run().catch((err) => fail(err));
+ addAllow();
  }}
  />
- <button
- className="btn"
- type="button"
- onClick={() => {
- const h = addAllowHost.trim().toLowerCase();
- if (!h) return;
- const run = () =>
-  api.alwaysAllow(h, "").then(() => {
-   setAddAllowHost("");
-   note("Allowed " + h);
-   return reload();
-  });
- if (computerLive) {
-  setExtraConfirm({
-   title: `Allow ${h}?`,
-   body: `Adding this allow while ${computerLiveNoun} is on restarts protection (may ask for a password).`,
-   confirmLabel: "Add and restart",
-   run,
-  });
-  return;
- }
- void run().catch((e) => fail(e));
- }}
- >
+ <button className="btn" type="button" onClick={addAllow}>
  Add
  </button>
  </div>
@@ -2014,26 +2002,18 @@ export function Settings({
                   <li key={t.host + t.expires_at} className="row-actions" style={{ marginBottom: "0.35rem" }}>
                     <span className="mono">
                       {t.host}{" "}
-                      <span className="muted">until {formatExpiry(t.expires_at)}</span>
+                      <span className="muted">until {formatUntil(t.expires_at)}</span>
                     </span>
                     <button
-                      className="btn"
-                      onClick={() => {
-                        const host = t.host;
-                        if (computerLive) {
-                          setExtraConfirm({
-                            title: `Undo timed allow for ${host}?`,
-                            body: `Removing this timed allow while ${computerLiveNoun} is on restarts protection (may ask for a password).`,
-                            confirmLabel: "Undo and restart",
-                            run: () => api.removeTimedAllow(host).then(() => reload()),
-                          });
-                          return;
-                        }
-                        void api.removeTimedAllow(host).then(reload).catch((e) => fail(e));
-                      }}
-                    >
-                      Undo
-                    </button>
+ className="btn danger"
+ onClick={() =>
+ removeAllow({ scope: "timed", entry: t.host }, () =>
+ api.removeTimedAllow(t.host).then(reload),
+ )
+ }
+ >
+ Remove
+ </button>
                   </li>
  ))}
  </ul>
@@ -2057,7 +2037,7 @@ export function Settings({
                       {t.reason ? (
                         <span className="muted"> — {humanKeepReason(t.reason)}</span>
                       ) : null}{" "}
-                      <span className="muted">until {formatExpiry(t.expires_at)}</span>
+                      <span className="muted">until {formatUntil(t.expires_at)}</span>
                     </span>
  <button
  className="btn"
@@ -2068,7 +2048,7 @@ export function Settings({
  .catch((e) => fail(e))
  }
  >
- Undo
+ Remove
  </button>
  </li>
  ))}
@@ -2097,9 +2077,9 @@ export function Settings({
                           className="btn"
                           onClick={() =>
                             void api.forgetKeep(k, "").then(reload).catch((e) => fail(e))
-                          }
-                        >
-                          Clear
+ }
+ >
+ Remove
                         </button>
                       </li>
                     );
@@ -2370,7 +2350,7 @@ export function Settings({
             {snap.ask_paused ? (
               <p className="muted" style={{ marginBottom: "0.5rem" }}>
                 {(snap.ask_paused_until || "").trim()
-                  ? `Paused until ${formatExpiry(snap.ask_paused_until || "")}.`
+                  ? `Paused until ${formatUntil(snap.ask_paused_until || "")}.`
                   : "Asks are paused. New sites stay blocked until you resume."}
               </p>
             ) : null}
@@ -2600,28 +2580,6 @@ function threatListsNeverDownloaded(t: ThreatListsView): boolean {
   const rows = [...(t.feeds || []), ...(t.advanced_feeds || [])].filter((f) => f.enabled);
   if (rows.length === 0) return false;
   return rows.every((f) => !f.active && !f.last_success);
-}
-
-function formatExpiry(iso: string): string {
-  const t = Date.parse(iso || "");
-  if (Number.isNaN(t)) return iso || "";
-  const d = new Date(t);
-  const now = new Date();
-  // Match chrome/tray/Home: time-only today; include day across midnight.
-  if (d.toDateString() === now.toDateString()) {
-    return d.toLocaleTimeString(undefined, {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    });
-  }
-  return d.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
 }
 
 function splitKeepKey(k: string): [string, string] {

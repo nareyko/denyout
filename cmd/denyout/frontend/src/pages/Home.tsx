@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { AllowStatus, notForAgentNote, useRemoveAllow } from "../components/AllowControl";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { PauseModal } from "../components/PauseModal";
 import { api, UISnapshot } from "../wails";
@@ -181,6 +182,20 @@ export function Home({
  setBusy(false);
  }
  }
+
+ const removal = useRemoveAllow(
+ snap,
+ (host) => {
+ setErr("");
+ setMsg("Removed the allow for " + host);
+ onChanged?.();
+ },
+ (e) => {
+ setMsg("");
+ setErr(String(e));
+ },
+ );
+ const lastAllow = snap?.last_deny_allow;
 
  function requestAllowLast() {
  if (!snap?.last_deny_host || looksLikeIP(snap.last_deny_host)) return;
@@ -402,6 +417,8 @@ export function Home({
  />
  ) : null}
 
+ {removal.modal}
+
  {pauseOpen ? (
  <PauseModal
  busy={busy}
@@ -431,10 +448,22 @@ export function Home({
  <p className="muted" style={{ margin: 0 }}>
  Raw IP blocks cannot be always-allowed from here.
  </p>
+ ) : lastAllow?.scope ? (
+ <AllowStatus
+ state={lastAllow}
+ busy={busy || removal.busy}
+ onAlways={requestAllowLast}
+ onRemove={() => removal.request(lastAllow, snap.last_deny_host)}
+ />
  ) : (
+ <>
  <button className="btn primary" disabled={busy} onClick={requestAllowLast}>
  Allow this site
  </button>
+ {notForAgentNote(lastAllow) ? (
+ <span className="muted">{notForAgentNote(lastAllow)}</span>
+ ) : null}
+ </>
  )}
  <button className="btn" onClick={() => onSeeHistory?.()}>
  See History

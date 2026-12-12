@@ -54,11 +54,16 @@ func (a *App) UIDenialAction(host, reason, process, action string) (string, erro
 			}
 			return "Always allowed " + host + ".", nil
 		}
-		profileID := strings.TrimPrefix(strings.TrimSpace(process), "wrap:")
-		if profileID == strings.TrimSpace(process) {
-			profileID = ""
+		profileID := wrapProfileID(process)
+		// An agent's one-run allow lives in the running agent: without one there is
+		// nothing to apply it to.
+		if profileID != "" && !a.allowStateFor(host, process).AgentRunning {
+			return "", fmt.Errorf("the agent is not running, so there is no run to allow %s for", host)
 		}
 		a.applyHardBlockDecisionProfile(profileID, host, reason, DecisionAllowTimed+"15m")
+		if a.allowStateFor(host, process).Scope == "" {
+			return "", fmt.Errorf("%s was not allowed and stays blocked", host)
+		}
 		if profileID != "" {
 			return "Allowed " + host + " for this agent run.", nil
 		}

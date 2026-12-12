@@ -106,6 +106,12 @@ func (a *App) addTimedDeny(host, reason string, d time.Duration) {
 func (a *App) addTimedAllow(host string, d time.Duration) error {
 	exp := time.Now().Add(d).UTC().Format(time.RFC3339)
 	h := strings.ToLower(strings.TrimSpace(host))
+	a.mu.Lock()
+	permanent := containsFold(a.state.AlwaysAllowHosts, h)
+	a.mu.Unlock()
+	if permanent {
+		return nil // a timed allow would add nothing
+	}
 	if a.managedLive() {
 		// One policy change on the running helper; recorded only once it is accepted.
 		n, ok := hostguard.NormalizePolicyHost(h)

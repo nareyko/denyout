@@ -237,6 +237,17 @@ func (s *Session) AllowHost(host, reason string) {
 	}
 }
 
+// UserAllowEntry returns the user's live allow entry that covers host, if any.
+func (s *Session) UserAllowEntry(host string) (string, bool) {
+	s.mu.Lock()
+	eng := s.eng
+	s.mu.Unlock()
+	if eng == nil {
+		return "", false
+	}
+	return eng.UserAllowEntry(host)
+}
+
 // RevokeHost removes a host from the live policy allowlist (Undo Allow).
 func (s *Session) RevokeHost(host string) {
 	s.mu.Lock()

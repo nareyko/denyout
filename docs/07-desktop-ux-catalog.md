@@ -215,7 +215,8 @@ Dropped - Home covers first open.
 | | Decisions only inside DenyOut (always on) · banner lifetime blurb |
 | Account | Sign in to sync settings across computers. DenyOut works fully without an account. |
 | | Email - **Email me a code** - One-time code - **Sign in** - (signed in) Sync settings - **Sync now** - **Sign out** - **Delete cloud data** |
-| Sites I've allowed or silenced | Allowed + Silenced (Keep blocked) - Filter - **Undo last allow** - Remove / Clear |
+| Sites I've allowed or silenced | Allowed + Silenced (Keep blocked) - Filter - **Undo last allow** - **Remove** on every entry - **Clear all silenced** |
+| History / Home, already allowed | **Allowed** - **Allowed until HH:MM** - **Allowed until protection stops** - **Allowed for this agent** - **Allowed until this agent stops** - **On this agent's allow list** - with **Remove** (and **Always allow** when temporary) |
 | Agents only (whole PC) | Almost nobody needs this... Prefer My agents. |
 | | **Enable Agents only (whole PC)...** |
 | Confirm | Turn on Agents only for the whole computer? Messengers... Prefer My agents... Only continue if you understand the risk. |
