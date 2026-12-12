@@ -265,14 +265,15 @@ func (s *Server) serveIntercept(conn net.Conn, rv policy.RequestView, host strin
 		return
 	}
 	ic := newIdleConn(conn, clientRequestIdle)
-	tlsClient := tls.Server(ic, &tls.Config{
+	heard := &tailConn{Conn: ic}
+	tlsClient := tls.Server(heard, &tls.Config{
 		Certificates: []tls.Certificate{leaf},
 		MinVersion:   tls.VersionTLS12,
 	})
 	_ = ic.SetDeadline(time.Now().Add(15 * time.Second)) // slowloris: bound the handshake
 	if err := tlsClient.Handshake(); err != nil {
 		reasons := []string{"mitm_handshake_failed"}
-		if clientRejectedCert(err) {
+		if clientRejectedCert(err, heard.tail) {
 			reasons = append(reasons, ReasonCertRejected)
 		}
 		rv.Inspection = "intercept"
@@ -280,6 +281,7 @@ func (s *Server) serveIntercept(conn net.Conn, rv policy.RequestView, host strin
 		_ = tlsClient.Close()
 		return
 	}
+	heard.tail = nil
 	_ = ic.SetDeadline(time.Time{})
 	defer tlsClient.Close()
 
@@ -774,15 +776,44 @@ func (s *Server) logMitmError(rv policy.RequestView, reason string, start time.T
 const ReasonCertRejected = "client_rejected_certificate"
 
 // clientRejectedCert reports a certificate alert from the client. A connection that was
-// only closed (an unused preconnect, say) does not count.
-func clientRejectedCert(err error) bool {
+// only closed (an unused preconnect, say) does not count. tail is the last bytes the
+// client sent: OpenSSL clients (Node, curl) send the alert unencrypted even under TLS
+// 1.3, which the handshake reports as "bad record MAC" instead of as an alert.
+func clientRejectedCert(err error, tail []byte) bool {
 	msg := err.Error()
 	for _, alert := range []string{"unknown certificate authority", "bad certificate", "unknown certificate"} {
 		if strings.Contains(msg, "remote error: tls: "+alert) {
 			return true
 		}
 	}
+	// An alert record: type 21, version 3.x, length 2, level fatal, description.
+	if len(tail) != alertRecordLen || tail[0] != 21 || tail[1] != 3 || tail[3] != 0 || tail[4] != 2 || tail[5] != 2 {
+		return false
+	}
+	switch tail[6] {
+	case 42, 46, 48: // bad_certificate, certificate_unknown, unknown_ca
+		return true
+	}
 	return false
+}
+
+const alertRecordLen = 7
+
+// tailConn remembers the last bytes read from the client.
+type tailConn struct {
+	net.Conn
+	tail []byte
+}
+
+func (c *tailConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if n >= alertRecordLen {
+		c.tail = append(c.tail[:0], p[n-alertRecordLen:n]...)
+	} else if n > 0 {
+		c.tail = append(c.tail, p[:n]...)
+		c.tail = c.tail[max(0, len(c.tail)-alertRecordLen):]
+	}
+	return n, err
 }
 
 // logUpgradeRefused is the cleartext counterpart of mitm_upgrade_unsupported.
