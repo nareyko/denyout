@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: dialogs taller than the window (Your setup, Jump to, New agent) ran off both edges with their buttons out of reach. Dialogs now fit the window and scroll, with the buttons kept in view.
+- Changed: Your setup shows where you stand and folds the longer explanation away.
+- Fixed: on first run, choosing Protect computer closed the chooser instead of showing what it changes and asking you to confirm.
+
 ## 0.5.1 - New design and protection service updates (2026-12-12)
 
 **New look, and a safe way to update the Linux protection service.** Settings are unchanged. Includes a security update of dependencies: on Linux with Protect on, the app tells you that the protection service is out of date and updates it when you click Update (below).

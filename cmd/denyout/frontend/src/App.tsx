@@ -144,7 +144,6 @@ export default function App() {
  !quitOpen &&
  !trayPauseOpen &&
  !trayProtectConfirm &&
- !showProtectConfirm &&
  !decision &&
  !awayDigest;
 
@@ -896,7 +895,10 @@ export default function App() {
  };
  }, []);
 
- const setupLines = (snap?.your_setup_text || "").split("\n").filter(Boolean);
+ // First paragraph says where you stand; the rest explains and stays folded.
+ const [setupStatus = "", ...setupMore] = (snap?.your_setup_text || "").split("\n\n");
+ const setupLines = setupStatus.split("\n").filter(Boolean);
+ const setupDetails = setupMore.join("\n").split("\n").filter(Boolean);
 
  return (
  <div className="app">
@@ -1574,6 +1576,8 @@ export default function App() {
                 </div>
               </button>
             ) : null}
+ {showProtectConfirm ? null : (
+ <>
  <button
  className="btn primary"
  disabled={onboardBusy}
@@ -1600,6 +1604,8 @@ export default function App() {
  Wrap tools you choose. Rest of the PC unchanged. No admin password.
  </div>
  </button>
+ </>
+ )}
  {showProtectConfirm ? (
  <div className="notice-box" role="group" aria-label="What Protect computer changes">
  <strong>What Protect computer changes on this computer</strong>
@@ -1630,9 +1636,11 @@ export default function App() {
  </div>
  </div>
  ) : null}
+ {showProtectConfirm ? null : (
  <button className="btn" disabled={onboardBusy} onClick={() => void chooseNotNow()}>
  Not now, install nothing
  </button>
+ )}
  </div>
  {onboardMsg ? (
  <p className={onboardMsgWarn ? "warn-box" : "notice-box"}>{onboardMsg}</p>
@@ -1692,10 +1700,18 @@ export default function App() {
 
  {yourSetupModalOpen && snap && (
  <div className="modal-backdrop">
- <div className="modal">
+ <div className="modal setup">
  <h2>Your setup</h2>
  {setupLines.length > 0 ? (
- setupLines.map((line, i) => <p key={i}>{line}</p>)
+ <>
+ {setupLines.map((line, i) => <p key={i}>{line}</p>)}
+ {setupDetails.length > 0 ? (
+ <details>
+ <summary>How blocking and quiet mode work</summary>
+ {setupDetails.map((line, i) => <p key={i}>{line}</p>)}
+ </details>
+ ) : null}
+ </>
  ) : (
  <>
  <p>
@@ -1715,7 +1731,7 @@ export default function App() {
  </>
  )}
  {snap.protection_on && !afterAgentsSetup ? (
- <SelfCheckPanel autoRun onDone={() => void refreshSnap()} />
+ <SelfCheckPanel autoRun compact onDone={() => void refreshSnap()} />
  ) : null}
  <label className="check" style={{ display: "flex", gap: "0.5rem", alignItems: "center", margin: "0.75rem 0" }}>
  <input

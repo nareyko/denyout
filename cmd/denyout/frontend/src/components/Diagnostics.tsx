@@ -47,7 +47,16 @@ function CheckRow({
  * works (in-process, no network changes). Problems carry a Fix button that
  * runs an existing consent-gated action.
  */
-export function SelfCheckPanel({ autoRun = false, onDone }: { autoRun?: boolean; onDone?: () => void }) {
+export function SelfCheckPanel({
+  autoRun = false,
+  compact = false,
+  onDone,
+}: {
+  autoRun?: boolean;
+  /** One line when everything passed; the full card only when there is something to do. */
+  compact?: boolean;
+  onDone?: () => void;
+}) {
   const [checks, setChecks] = useState<DiagCheck[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
@@ -88,6 +97,10 @@ export function SelfCheckPanel({ autoRun = false, onDone }: { autoRun?: boolean;
   const failed = (checks ?? []).some((c) => c.status === "fail");
   const warned = (checks ?? []).some((c) => c.status === "warn");
   const verified = checks !== null && !failed && !warned;
+
+  if (compact && verified && !err) {
+    return <p className="ok">Protected and verified. The certificate works and interception is ready.</p>;
+  }
 
   return (
     <section className="card" aria-label="Verify protection">
