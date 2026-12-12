@@ -14,6 +14,8 @@ func useHelperRevision(t *testing.T, rev *hostguard.HelperUpdateCheck, update fu
 	useFakeHelper(t, &fakeHelper{})
 	helper.revision = func() hostguard.HelperUpdateCheck { return *rev }
 	helper.update = update
+	forgetHelperRevision()
+	t.Cleanup(forgetHelperRevision)
 }
 
 func TestProblemsShowOutdatedHelper(t *testing.T) {
@@ -28,10 +30,12 @@ func TestProblemsShowOutdatedHelper(t *testing.T) {
 		t.Fatal("showing the notice must never ask for a password")
 	}
 	rev = hostguard.HelperUpdateCheck{Running: true, Revision: 1}
+	forgetHelperRevision()
 	if a.GetProblems().HelperOutdated || a.GetUISnapshot().HelperOutdated {
 		t.Fatal("current helper: no notice")
 	}
 	rev = hostguard.HelperUpdateCheck{}
+	forgetHelperRevision()
 	if a.GetProblems().HelperOutdated {
 		t.Fatal("no helper: no notice")
 	}
@@ -76,5 +80,42 @@ func TestUIUpdateHelperErrors(t *testing.T) {
 		if got != nil && strings.Contains(got.Error(), "—") {
 			t.Errorf("em dash in %q", got)
 		}
+	}
+}
+
+// Snapshot polls reuse the answer; an update makes the next poll ask again.
+func TestHelperRevisionCached(t *testing.T) {
+	rev := hostguard.HelperUpdateCheck{Running: true, Outdated: true}
+	useHelperRevision(t, &rev, func(int) (bool, error) {
+		rev = hostguard.HelperUpdateCheck{Running: true, Revision: 1}
+		return true, nil
+	})
+	asks := 0
+	inner := helper.revision
+	helper.revision = func() hostguard.HelperUpdateCheck { asks++; return inner() }
+	a := newManagedApp(t)
+	for range 5 {
+		_ = a.GetUISnapshot()
+		_ = a.GetProblems()
+	}
+	if asks != 1 {
+		t.Fatalf("asked the service %d times", asks)
+	}
+	if err := a.UIUpdateHelper(); err != nil {
+		t.Fatal(err)
+	}
+	if a.GetProblems().HelperOutdated || asks != 2 {
+		t.Fatalf("after update: outdated=%v asks=%d", a.GetProblems().HelperOutdated, asks)
+	}
+}
+
+func TestUIUpdateHelperFailedTellsTheTruth(t *testing.T) {
+	rev := hostguard.HelperUpdateCheck{Running: true, Outdated: true}
+	useHelperRevision(t, &rev, func(int) (bool, error) {
+		return false, fmt.Errorf("%w: %w", hostguard.ErrHelperUpdateFailed, hostguard.ErrNeedsAdmin)
+	})
+	err := newManagedApp(t).UIUpdateHelper()
+	if err == nil || !strings.HasPrefix(err.Error(), "The update failed. Web traffic may be blocked") {
+		t.Fatal(err)
 	}
 }
