@@ -11,11 +11,12 @@ import (
 // running: an app upgrade does not replace the root-owned copy by itself.
 //
 //	1: Go 1.27.5 and golang.org/x/net 0.64.0 (GO-2026-7052 in HTTP/2, reachable from the proxy)
-const HelperRevision = 1
+//	2: Browse no longer blocks ordinary sign-in traffic; WebSockets work in Browse
+const HelperRevision = 2
 
 // MinHelperRevision is the oldest helper this app accepts without offering an update.
 // Helpers that do not report a revision (v0.4.21 to v0.5.0) are revision 0.
-const MinHelperRevision = 1
+const MinHelperRevision = 2
 
 // revTagPrefix starts the caps tag that carries the helper revision ("rev1").
 const revTagPrefix = "rev"

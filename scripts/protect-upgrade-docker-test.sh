@@ -10,7 +10,7 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 OLD="${1:-v0.4.21}"
-NEW_TAG="${NEW_TAG:-v0.5.0}"
+NEW_TAG="${NEW_TAG:-v0.5.2}"
 BIN="${DENYOUT_BIN:-/tmp/denyout-cli-upgrade}"
 IMAGE="${IMAGE:-ubuntu:24.04}"
 case "$OLD" in v[0-9]*) ;; *) echo "old tag must look like vX.Y.Z: $OLD" >&2; exit 2 ;; esac

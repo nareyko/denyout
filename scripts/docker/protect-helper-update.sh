@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs inside a throwaway container (see ../protect-helper-update-docker-test.sh).
 # After an upgrade from OLD_TAG (v0.4.21 or later), the running helper is the old one
-# (revision 0). The update must replace it with the current build (revision 1) with no
+# (revision 0 before v0.5.1). The update must replace it with the current build with no
 # moment where web traffic goes out unfiltered, and keep the policy, CA and allow list.
 #   UPGRADE_PATH=desktop  the app's Update action (hostguard.UpdateHelper, run as the user
 #                         by /work/update.test); first a stale CLI and a refused password,
@@ -65,6 +65,10 @@ install -m 644 /install.sh /tmp/install.sh
 as_owner env DENYOUT_VERSION="$OLD_TAG" sh /tmp/install.sh --server </dev/null >/tmp/install-old.log 2>&1
 check "installed $OLD_TAG" sh -c "$CLI version | grep -q '${OLD_TAG#v}'"
 cp "$CLI" /tmp/old-cli && chmod 755 /tmp/old-cli
+# Revisions as tags ("rev1"); releases before v0.5.1 report none.
+OLD_REV=$(revision)
+OLD_N=${OLD_REV#rev}; OLD_N=${OLD_N:-0}
+NEW_REV=$(/new/denyout-cli version --helper-revision)
 mkdir -p /tmp/oldbin && cp "$CLI" /tmp/oldbin/denyout-cli && chmod -R a+rX /tmp/oldbin
 "$CLI" hostctl apply --uid 1000 --no-elevate --set profile=agent >/tmp/old-apply.log 2>&1 || bad "old: apply as administrator"
 "$HELPER_BIN" hostctl policy allow="${ALLOWED#https://}" >/tmp/old-policy.log 2>&1 || bad "old: allow ${ALLOWED#https://}"
@@ -85,11 +89,11 @@ chmod -R a+rX /tmp/rel
 as_owner env DENYOUT_VERSION="$NEW_TAG" DENYOUT_BASE_URL=file:///tmp/rel DENYOUT_VERIFY_SIG=skip \
   sh /tmp/install.sh --server </dev/null >/tmp/install-new.log 2>&1 || bad "install.sh upgrade"
 check "user binary is the current build" cmp -s /new/denyout-cli "$CLI"
-check "the upgrade left the old helper running (revision 0)" test "$(sha256sum $HELPER_BIN | cut -d' ' -f1)" = "$old_bin"
-check "the new CLI has revision 1" test "$(as_owner "$CLI" version --helper-revision)" = rev1
-check "the old helper reports no revision" test -z "$(revision)"
+check "the upgrade left the old helper running (revision $OLD_N)" test "$(sha256sum $HELPER_BIN | cut -d' ' -f1)" = "$old_bin"
+check "the new CLI has $NEW_REV" test "$(as_owner "$CLI" version --helper-revision)" = "$NEW_REV"
+check "the old helper still reports revision $OLD_N" test "$(revision)" = "$OLD_REV"
 as_owner "$CLI" hostctl caps >/tmp/caps.out 2>/tmp/caps.err
-check "caps notes the outdated helper" grep -q 'The protection service is out of date (revision 0, this version needs 1)' /tmp/caps.err
+check "caps notes the outdated helper" grep -q "The protection service is out of date (revision $OLD_N, this version needs ${NEW_REV#rev})" /tmp/caps.err
 check "caps prints the update command" grep -q "sudo \"$CLI\" hostctl helper-install --uid 1000 --no-elevate" /tmp/caps.err
 sed 's/^/     | /' /tmp/caps.err
 old_pid=$(helper_pid)
@@ -110,7 +114,7 @@ if [ "$UPGRADE_PATH" = desktop ]; then
   check "update reports not authorised" sh -c "echo '$out' | grep -q 'not authorised'"
   check "same helper process" test "$(helper_pid)" = "$old_pid"
   check "installed copy unchanged" test "$(sha256sum $HELPER_BIN | cut -d' ' -f1)" = "$old_bin"
-  check "still revision 0 (notice stays)" test -z "$(revision)"
+  check "still revision $OLD_N (notice stays)" test "$(revision)" = "$OLD_REV"
   check "still protected" grep -q '^protected' $STATE
   check "unlisted site still blocked" test "$(status_of $UNLISTED)" != 200
   check "no unfiltered request ($(wc -l </tmp/probe.log) probes)" test "$(probe_leaks)" = 0
@@ -134,7 +138,7 @@ probe_stop
 echo "     probes during the update: $(wc -l </tmp/probe.log), codes: $(awk '{print $2"/"$3}' /tmp/probe.log | sort | uniq -c | tr '\n' ' ')"
 check "no unfiltered request during the update" test "$(probe_leaks)" = 0
 check "hand-over block removed" sh -c '! nft list table inet denyout_handover'
-check "helper reports revision 1" test "$(revision)" = rev1
+check "helper reports $NEW_REV" test "$(revision)" = "$NEW_REV"
 check "installed copy is the current build" cmp -s /new/denyout-cli $HELPER_BIN
 check "installed copy is root-owned, not writable by others" test "$(stat -c '%U %a' $HELPER_BIN)" = "root 755"
 check "a new helper process" test "$(helper_pid)" != "$old_pid"
@@ -158,7 +162,7 @@ if [ "$UPGRADE_PATH" = desktop ]; then
 fi
 
 echo "--- an older app against the new helper"
-check "old CLI reads caps" sh -c "setpriv --reuid=1000 --regid=1000 --init-groups /tmp/old-cli hostctl caps | grep -q 'sep1.*rev1'"
+check "old CLI reads caps" sh -c "setpriv --reuid=1000 --regid=1000 --init-groups /tmp/old-cli hostctl caps | grep -q 'sep1.*$NEW_REV'"
 check "old CLI turns Protect on without a password" setpriv --reuid=1000 --regid=1000 --init-groups env HOME="$HOMEDIR" /tmp/old-cli hostctl apply --uid 1000
 check "old CLI reads the policy" sh -c "setpriv --reuid=1000 --regid=1000 --init-groups env HOME=$HOMEDIR /tmp/old-cli hostctl policy show | grep -q '${ALLOWED#https://}'"
 echo "--- an installer killed while it holds the hand-over block"

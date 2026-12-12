@@ -6,7 +6,7 @@
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 OLD="${1:-v0.4.21}"
-NEW_TAG="${NEW_TAG:-v0.5.1}"
+NEW_TAG="${NEW_TAG:-v0.5.2}"
 BIN="${DENYOUT_BIN:-/tmp/denyout-cli-helper-update}"
 UPD="${DENYOUT_UPDATE_TEST:-/tmp/denyout-helper-update.test}"
 IMAGE="${IMAGE:-ubuntu:24.04}"
