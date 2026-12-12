@@ -6,101 +6,84 @@
  <title>DenyOut</title>
  <link rel="icon" href="logo.svg" type="image/svg+xml" />
  <style>
+ @font-face { font-family: "DM Sans"; font-style: normal; font-weight: 100 1000; font-display: swap; src: url("fonts/dm-sans-latin-wght-normal.woff2") format("woff2"); }
  :root {
- --bg: #f7f5f1;
- --ink: #1a1f24;
- --muted: #5c6670;
- --card: #ffffff;
- --line: #d9dde2;
- --accent: #1f7a4c;
- --accent-ink: #ffffff;
- --warn: #8a4b12;
- --sans: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
- --display: "Fraunces", "Iowan Old Style", Georgia, serif;
+ --bg: #ffffff; --field: #ebebec; --deep: #020f22; --blue: #031c3f; --light: #d5e5fb;
+ --grey: #34373d; --grey-low: #9ca4b8; --green: #334003; --green-10: #ebece6;
+ --red: #400a03; --red-10: #ece6e6; --orange-ink: #8a5530; --orange-10: #f6f0ec;
+ --sans: "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
  }
  * { box-sizing: border-box; }
+ :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
  body {
- margin: 0;
- min-height: 100vh;
- font-family: var(--sans);
- color: var(--ink);
- background:
- radial-gradient(ellipse 70% 45% at 0% 0%, #dceee3 0%, transparent 55%),
- radial-gradient(ellipse 50% 40% at 100% 10%, #e8e2d6 0%, transparent 50%),
- var(--bg);
+ margin: 0; min-height: 100vh; font-family: var(--sans); font-weight: 500; color: var(--deep);
+ background: var(--field); font-size: 16px; line-height: 1.4;
  }
- main { max-width: 36rem; margin: 0 auto; padding: 2rem 1.25rem 3rem; }
- .hero { display: flex; align-items: center; gap: 0.85rem; margin-bottom: 0.35rem; }
- .hero img { width: 3rem; height: 3rem; }
- .brand {
- font-family: var(--display);
- font-size: 2.35rem;
- font-weight: 600;
- letter-spacing: -0.03em;
- margin: 0;
- }
- .lead { color: var(--muted); font-size: 1.05rem; line-height: 1.45; margin: 0 0 1.5rem; }
+ .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+ .band { background: var(--blue); padding: 18px 20px; }
+ .band-in { max-width: 36rem; margin: 0 auto; padding: 0 1.25rem; }
+ .band img { display: block; width: 144px; height: auto; }
+ main { max-width: 36rem; margin: 0 auto; padding: 1.25rem 1.25rem 3rem; }
+ .lead { color: var(--deep); font-size: 1rem; line-height: 1.45; margin: 0 0 1.25rem; }
  .panel {
- background: var(--card);
- border: 1px solid var(--line);
- border-radius: 10px;
- padding: 1.15rem 1.2rem 1.25rem;
- margin-bottom: 1rem;
+ background: var(--bg); border: 1px solid #34373d1a; border-radius: 24px;
+ padding: 1rem 1.5rem 1.25rem; margin-bottom: 0.9rem;
  }
- h2 { font-size: 1.05rem; margin: 0 0 0.65rem; }
- p.hint { margin: 0 0 1rem; color: var(--muted); font-size: 0.95rem; line-height: 1.4; }
+ h2 { font-size: 1.5rem; font-weight: 800; color: var(--blue); margin: 0 0 0.5rem; line-height: 1.2; }
+ p.hint { margin: 0 0 1rem; color: var(--grey); font-size: 0.95rem; line-height: 1.4; }
  label.row {
  display: flex; gap: 0.55rem; align-items: flex-start;
  font-size: 0.95rem; margin: 0.75rem 0 0;
  }
- button.primary, button.secondary, button.choice {
- font-family: var(--sans); font-size: 1rem; border-radius: 8px;
- padding: 0.8rem 1rem; cursor: pointer;
+ input[type="checkbox"] {
+ appearance: none; -webkit-appearance: none; flex: none; width: 18px; height: 18px; margin: 1px 0 0;
+ border: 1.5px solid var(--blue); border-radius: 2px; background: var(--bg); cursor: pointer;
  }
- button.primary {
- background: var(--accent); color: var(--accent-ink); border: none;
- font-weight: 600; text-align: center; width: 100%;
+ input[type="checkbox"]:checked {
+ background: var(--green) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-6.5' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+ border-color: var(--green);
  }
+ button.primary, button.secondary, button.choice, button.danger {
+ font-family: var(--sans); font-size: 1rem; font-weight: 500; border-radius: 8px;
+ padding: 0.6rem 1rem; cursor: pointer; width: 100%; text-align: center;
+ }
+ button.primary { background: var(--green); color: #fff; border: 1px solid var(--green); }
+ button.primary:hover:not(:disabled) { background: #000; border-color: #000; }
  button.primary:disabled { opacity: 0.45; cursor: not-allowed; }
- button.secondary {
- background: transparent; border: 1px solid var(--line);
- width: 100%; text-align: center; margin-top: 0.5rem;
- }
- button.danger {
- background: transparent; border: 1px solid var(--line); color: var(--warn);
- width: 100%; margin-top: 0.5rem; border-radius: 8px; padding: 0.8rem 1rem; cursor: pointer;
- }
+ button.secondary { background: var(--bg); color: var(--blue); border: 1px solid var(--blue); margin-top: 0.5rem; }
+ button.secondary:hover:not(:disabled) { background: var(--light); }
+ button.secondary:disabled { opacity: 0.45; cursor: not-allowed; }
+ button.danger { background: var(--bg); border: 1px solid var(--red); color: var(--red); margin-top: 0.5rem; }
+ button.danger:hover { background: var(--red-10); }
  .status {
- font-weight: 600; margin: 0.5rem 0 0; font-size: 0.95rem;
+ display: inline-block; font-weight: 500; margin: 0.25rem 0 0.75rem; font-size: 0.95rem;
+ padding: 2px 12px; border-radius: 999px; background: #34373d1a; color: var(--grey);
  }
- .status.on { color: var(--accent); }
- .status.warn { color: var(--warn); }
- details.advanced { margin-top: 0.5rem; }
+ .status.on { background: #3340031a; color: var(--green); }
+ .status.warn { background: #a66c421a; color: var(--orange-ink); }
+ details.advanced { margin-top: 0.25rem; }
  details.advanced summary {
- cursor: pointer; color: var(--muted); font-size: 0.95rem; margin-bottom: 0.75rem;
+ cursor: pointer; color: var(--blue); font-weight: 800; font-size: 1.1rem; margin-bottom: 0.75rem;
  }
  .choices { display: grid; gap: 0.55rem; }
  button.choice {
- background: #fafafa; border: 1px solid var(--line); color: var(--ink); text-align: left;
+ background: var(--bg); border: 1px solid var(--blue); color: var(--blue); text-align: left;
  }
- button.choice:hover, button.choice.selected {
- border-color: var(--accent); background: #f0faf4;
- }
- button.choice small { display: block; color: var(--muted); font-size: 0.85rem; margin-top: 0.2rem; }
+ button.choice:hover, button.choice.selected { background: var(--light); }
+ button.choice.selected { border-width: 2px; padding: calc(0.6rem - 1px) calc(1rem - 1px); }
+ button.choice small { display: block; color: var(--grey); font-size: 0.85rem; margin-top: 0.2rem; }
  input[type="text"] {
- width: 100%; margin-top: 0.5rem; padding: 0.65rem 0.7rem;
- border: 1px solid var(--line); border-radius: 7px; font-size: 0.95rem;
+ width: 100%; margin-top: 0.5rem; padding: 0.5rem 0.75rem; font-family: var(--sans);
+ border: 1px solid var(--grey); border-radius: 8px; font-size: 0.95rem; background: var(--bg);
  }
  .hidden { display: none; }
- footer { margin-top: 1.25rem; color: var(--muted); font-size: 0.85rem; line-height: 1.4; }
+ footer { margin-top: 1.25rem; color: var(--grey); font-size: 0.85rem; line-height: 1.4; }
  </style>
 </head>
 <body>
+ <header class="band"><div class="band-in"><img src="logo-white.svg" alt="" width="144" height="42" /></div></header>
  <main>
- <div class="hero">
- <img src="logo.svg" alt="" width="48" height="48" />
- <h1 class="brand">DenyOut</h1>
- </div>
+ <h1 class="sr-only">DenyOut</h1>
  <p class="lead">Protects your outbound web while it is On - blocks secret-looking links and unsafe destinations. Not a full OS lockdown.</p>
 
  <section class="panel" id="panel-main">
