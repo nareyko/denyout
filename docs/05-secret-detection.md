@@ -15,6 +15,14 @@ This is **not** a general DLP product. It is a high-precision seatbelt for agent
 | Query string | ✗ | ✓ |
 | Userinfo (`user:pass@host`) | if present in URL | ✓ |
 | Headers (`Authorization`, `Cookie`, `X-Api-Key`, ...) | ✗ | ✓ hard deny (`secret_in_header`). Auth-like headers to **allowlisted** hosts allowed (API calls). **Book B** Always / Once (`user_always` / `user_once` — desktop **Allow this site**) is allow-all for that host: non-canary header/URL/body secrets are not denied (session Cookie FP fix). Pack/preset allows do **not** get that trust. Canaries always deny |
+
+In **blocklist mode** (Protect computer, Browse) ordinary signed-in browsing is not treated as a leak. Token shapes are ignored only here; canaries, user patterns, API keys, private keys and connection strings elsewhere are still denied:
+
+- a JWT in the `Cookie` header, and on `claude.ai` its own session key cookie;
+- a JWT in the body of a sign-in or session refresh call (`auth`, `token`, `refresh`, `login`, `session` in the path) whose `https` `Origin` has the same registrable domain;
+- Chrome sync, the Intercom messenger (JWT only) and the Cloudflare challenge.
+
+Residual: whoever sends a request chooses the address and `Origin`, so a program that means to get a JWT out can shape a request that passes. These rules separate honest traffic from a stray token; they are not a barrier against malware. Agent mode keeps the strict rules; `denyout run` does too unless its config sets `mode: blocklist`.
 | Body prefix | ✗ | ✓ hard deny (`secret_in_body`), first `body_scan_max_bytes` of json/form/text. Same Book B allow-all exception as headers |
 
 Fragment (`#...`) is not sent to servers. **MAY** still appear in some client logs - out of scope unless visible to proxy.
