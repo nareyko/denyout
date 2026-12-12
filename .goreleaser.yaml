@@ -73,11 +73,11 @@ release:
   github:
     owner: nareyko
     name: denyout
-  draft: false
+  # release.yml publishes the draft once the desktop archives are attached too.
+  draft: true
+  use_existing_draft: true
+  replace_existing_artifacts: true
   prerelease: auto
-  # Installers follow "latest". The desktop archives are attached after this release is
-  # created, so it is marked latest by hand once every asset is there.
-  make_latest: false
   name_template: "v{{.Version}}"
 
 snapshot:
