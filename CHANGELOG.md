@@ -2,7 +2,7 @@
 
 ## Unreleased - New design (0.5.0)
 
-**New look, same app.** Copy, behaviour, settings and protection are unchanged. Nothing to do after upgrading.
+**New look, same app.** Copy, behaviour and settings are unchanged. Includes one security update of a dependency (below). Nothing to do after upgrading.
 
 ### Desktop app
 
