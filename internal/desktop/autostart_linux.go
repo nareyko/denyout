@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"syscall"
+
+	"github.com/nareyko/denyout/internal/brand"
 )
 
 func linuxConfigHome() (string, error) {
@@ -21,6 +23,26 @@ func linuxConfigHome() (string, error) {
 	return filepath.Join(home, ".config"), nil
 }
 
+func linuxDataHome() (string, error) {
+	if d := os.Getenv("XDG_DATA_HOME"); d != "" {
+		return d, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".local", "share"), nil
+}
+
+// autostartIconPath is the PNG the autostart entry's Icon= points at.
+func autostartIconPath() (string, error) {
+	data, err := linuxDataHome()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(data, "icons", "denyout.png"), nil
+}
+
 func registerAutostartLinux(self string) error {
 	cfg, err := linuxConfigHome()
 	if err != nil {
@@ -31,15 +53,19 @@ func registerAutostartLinux(self string) error {
 		return err
 	}
 	execLine := autostartExecLine(self)
+	iconLine := ""
+	if icon, err := autostartIconPath(); err == nil && brand.WriteIcon(icon) == nil {
+		iconLine = "Icon=" + icon + "\n"
+	}
 	entry := fmt.Sprintf(`[Desktop Entry]
 Type=Application
 Name=DenyOut
 Comment=Protect this computer / session
 Exec=%s
-Terminal=false
+%sTerminal=false
 Categories=Security;Network;
 X-GNOME-Autostart-enabled=true
-`, execLine)
+`, execLine, iconLine)
 	if err := os.WriteFile(filepath.Join(dir, "denyout.desktop"), []byte(entry), 0o644); err != nil {
 		return err
 	}
@@ -71,6 +97,9 @@ func unregisterAutostartLinux() error {
 	unitDir := filepath.Join(cfg, "systemd", "user")
 	_ = os.Remove(filepath.Join(unitDir, "denyout.service"))
 	_ = os.Remove(filepath.Join(unitDir, "denyout.service.off"))
+	if icon, err := autostartIconPath(); err == nil {
+		_ = os.Remove(icon)
+	}
 	return nil
 }
 
