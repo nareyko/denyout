@@ -263,6 +263,9 @@ func applySecretScanners(cfg *Config, rv RequestView, reasons []string) ([]strin
 		HostAllowed:       hostAllowed,
 		Custom:            compiledCustom(cfg),
 	})
+	if cfg.Mode == "blocklist" {
+		hits = dropBrowsingNoise(rv, hits)
+	}
 	// Book B "Allow this site" / Always allow = allow-all for that host: keep canaries only.
 	// Pack/preset allows still scan Cookie/body/URL secrets (agent egress seatbelt).
 	if UserAllowAll(cfg, rv.DestHost) || cfg.InsecureAllowAll {
