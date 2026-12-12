@@ -84,6 +84,8 @@ fi
 sleep 1
 echo "     helper binary: $("$HELPER_BIN" version 2>&1 | head -1)  (pid $old_helper_pid -> $(pgrep -f '[h]ostctl helper-serve' | tr '\n' ' '))"
 check "exactly one helper is running" test "$(helpers)" = 1
+# On the desktop path the old helper stays until "Update" (protect-helper-update-docker-test.sh).
+[ "$UPGRADE_PATH" != server ] || check "cron and SSH get the CA for Node" grep -qx 'NODE_EXTRA_CA_CERTS=/var/lib/denyout/ca.crt' /etc/environment
 check "the helper speaks the current protocol" sh -c "$CLI hostctl caps | grep -q sep1"
 check "proxy runs as denyout-proxy" test "$(ps -o user:32= -p "$(proxy_pid)" | tr -d ' ')" = denyout-proxy
 check "proxy has no capabilities" grep -Eq '^CapEff:\s+0+$' "/proc/$(proxy_pid)/status"
@@ -139,6 +141,7 @@ refuse "no system user" id denyout-proxy
 refuse "no helper data" test -e /var/lib/denyout
 refuse "no installed copy" test -e /usr/lib/denyout
 refuse "no system CA" test -e /usr/local/share/ca-certificates/denyout.crt
+refuse "uninstall takes the Node variable out of /etc/environment" grep -q NODE_EXTRA_CA_CERTS /etc/environment
 check "HTTPS works afterwards" test "$(status_of $UNLISTED)" = 200
 
 if [ "$fails" = 0 ]; then echo "protect-upgrade $OLD_TAG -> $NEW_TAG ($UPGRADE_PATH): OK"; else
