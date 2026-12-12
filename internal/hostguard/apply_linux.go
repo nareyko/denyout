@@ -33,8 +33,17 @@ func applyRedirect(spec Spec) error {
 	return nil
 }
 
+// removeRedirect is Protect off: the redirect and any installer's hand-over guard.
 func removeRedirect(spec Spec) error {
 	_ = spec
+	_ = removeRedirectRules()
+	removeHandoverGuard()
+	return nil
+}
+
+// removeRedirectRules removes the redirect only. A stopping helper uses it, so that
+// an installer replacing it keeps traffic blocked.
+func removeRedirectRules() error {
 	privexec.Best("nft", "delete", "table", "ip", "denyout")
 	privexec.Best("nft", "delete", "table", "inet", "denyout")
 	return nil

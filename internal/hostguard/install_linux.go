@@ -4,6 +4,7 @@ package hostguard
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/nareyko/denyout/internal/privexec"
@@ -118,21 +120,37 @@ func installedRevision() int {
 // handoverTable holds the rules that keep the owner's web traffic blocked while the
 // helper is replaced. The old helper deletes its redirect when it stops, and the new
 // one restores it when it starts; in between, without this table, traffic would go out
-// unfiltered. The helper's own tables are not touched, so helpers of any version leave
-// it in place.
+// unfiltered. Helpers stopping (any version) leave it in place; Protect Off, teardown
+// and uninstall remove it.
+//
+// It clears itself: the blocked accounts are set elements that expire after
+// handoverTTL unless the installer re-arms them, so an installer that is killed, or a
+// new helper that never comes up, cannot leave the computer offline for good. To clear
+// it at once: sudo nft delete table inet denyout_handover
 const handoverTable = "denyout_handover"
+
+// handoverTTL bounds the block after the installer stops re-arming it;
+// handoverRearm is how often a running installer re-arms it.
+const (
+	handoverTTL   = 30 * time.Second
+	handoverRearm = 5 * time.Second
+)
 
 func renderHandoverGuard(uids []int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "add table inet %s\ndelete table inet %s\n", handoverTable, handoverTable)
-	fmt.Fprintf(&b, "table inet %s {\n  chain output {\n    type filter hook output priority 0; policy accept;\n", handoverTable)
-	for _, uid := range uids {
-		// Redirected traffic already goes to 127.0.0.1 / ::1 at this point.
-		fmt.Fprintf(&b, "    meta skuid %d tcp dport { 80, 443 } ip daddr != 127.0.0.0/8 reject with tcp reset\n", uid)
-		fmt.Fprintf(&b, "    meta skuid %d tcp dport { 80, 443 } ip6 daddr != ::1 reject with tcp reset\n", uid)
-		fmt.Fprintf(&b, "    meta skuid %d udp dport 443 drop\n", uid)
+	fmt.Fprintf(&b, "table inet %s {\n  set owners {\n    type uid; flags timeout;\n    elements = { ", handoverTable)
+	for i, uid := range uids {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		fmt.Fprintf(&b, "%d timeout %ds", uid, int(handoverTTL/time.Second))
 	}
-	b.WriteString("  }\n}\n")
+	b.WriteString(" }\n  }\n  chain output {\n    type filter hook output priority 0; policy accept;\n")
+	// Redirected traffic already goes to 127.0.0.1 / ::1 at this point.
+	b.WriteString("    meta skuid @owners tcp dport { 80, 443 } ip daddr != 127.0.0.0/8 reject with tcp reset\n")
+	b.WriteString("    meta skuid @owners tcp dport { 80, 443 } ip6 daddr != ::1 reject with tcp reset\n")
+	b.WriteString("    meta skuid @owners udp dport 443 drop\n  }\n}\n")
 	return b.String()
 }
 
@@ -142,7 +160,8 @@ func protectRulesActive() bool {
 	return err == nil
 }
 
-// installHandoverGuard blocks the owners' web traffic until removeHandoverGuard.
+// installHandoverGuard blocks the owners' web traffic for handoverTTL. Loading it
+// again re-arms it (one atomic nft transaction, so no gap).
 func installHandoverGuard(uids []int) error {
 	dir, err := os.MkdirTemp("", "denyout-nft-*")
 	if err != nil {
@@ -159,7 +178,54 @@ func installHandoverGuard(uids []int) error {
 	return nil
 }
 
+// holdHandoverGuard installs the guard and re-arms it until stop is called. stop
+// does not remove it: the guard then expires within handoverTTL unless removed.
+func holdHandoverGuard(uids []int) (stop func(), err error) {
+	if err := installHandoverGuard(uids); err != nil {
+		return nil, err
+	}
+	quit, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		t := time.NewTicker(handoverRearm)
+		defer t.Stop()
+		for {
+			select {
+			case <-quit:
+				return
+			case <-t.C:
+				_ = installHandoverGuard(uids)
+			}
+		}
+	}()
+	return func() { close(quit); <-done }, nil
+}
+
 func removeHandoverGuard() { privexec.Best("nft", "delete", "table", "inet", handoverTable) }
+
+// installLockPath serialises root installers: one hand-over at a time.
+const installLockPath = "/run/denyout-hostguard.install.lock"
+
+// lockInstall takes the installer lock, waiting up to timeout for another installer.
+// The kernel drops it if this process dies.
+func lockInstall(timeout time.Duration) (unlock func(), err error) {
+	f, err := os.OpenFile(installLockPath, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	deadline := time.Now().Add(timeout)
+	for {
+		err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			return func() { _ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN); _ = f.Close() }, nil
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) || time.Now().After(deadline) {
+			_ = f.Close()
+			return nil, fmt.Errorf("another helper installation is running: %w", err)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
 
 // dropOldCapabilities removes the file capability that earlier versions put on the CLI.
 // Nothing needs it any more. setcap refuses symlinks.
