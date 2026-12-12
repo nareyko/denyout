@@ -2,9 +2,20 @@
 
 ## Unreleased
 
+## 0.5.3 - Certificate trust stays put; allow controls say what they do (2026-12-12)
+
+**Node tools such as Claude Code keep trusting DenyOut when Protect is switched off and on, DenyOut tells you when a program refuses its certificate, and the Allow controls now do what they say.** On Linux with Protect on, update the protection service after upgrading.
+
 ### Upgrade (Linux with Protect on)
 
-Update the protection service after upgrading: it has changed (revision 3).
+The upgrade does not replace the protection service (revision 3), and the certificate features are in it.
+
+- **Desktop:** open Problems and click **Update** under "Protection service needs an update". Your password is asked once.
+- **Server and CLI:** run once:
+
+  ```sh
+  sudo "$(command -v denyout-cli)" hostctl helper-install --uid "$(id -u)" --no-elevate
+  ```
 
 ### Certificates
 

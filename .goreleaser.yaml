@@ -75,6 +75,9 @@ release:
     name: denyout
   draft: false
   prerelease: auto
+  # Installers follow "latest". The desktop archives are attached after this release is
+  # created, so it is marked latest by hand once every asset is there.
+  make_latest: false
   name_template: "v{{.Version}}"
 
 snapshot:
