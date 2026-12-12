@@ -1,10 +1,39 @@
 # Changelog
 
-## Unreleased
+## 0.5.2 - Fewer false blocks under Protect computer (2026-12-12)
 
-- Fixed: dialogs taller than the window (Your setup, Jump to, New agent) ran off both edges with their buttons out of reach. Dialogs now fit the window and scroll, with the buttons kept in view.
+**Ordinary browsing under Protect computer is no longer blocked as a leak, WebSockets work in Browse, and Claude Code and other Node tools can trust DenyOut.** Read the WebSocket note below before you rely on Browse. On Linux with Protect on, update the protection service after upgrading.
+
+### Upgrade (Linux with Protect on)
+
+The upgrade does not replace the protection service, and the blocking and WebSocket fixes are in it.
+
+- **Desktop:** open Problems and click **Update** under "Protection service needs an update". Your password is asked once.
+- **Server and CLI:** run once:
+
+  ```sh
+  sudo "$(command -v denyout-cli)" hostctl helper-install --uid "$(id -u)" --no-elevate
+  ```
+
+### Safe desktop (Browse)
+
+- **Fixed: sign-in and session traffic of sites you use was blocked.** DenyOut now ignores some token shapes in Browse only: a JWT in the `Cookie` header; claude.ai's own session cookie on `claude.ai`; a JWT sent to a sign-in address of the same site as the page; and a few known browser and site services (Chrome sync, the Intercom messenger, the Cloudflare check). **This relaxes a rule:** whoever sends a request chooses its address and `Origin`, so a malicious program can pass a JWT this way. Agent mode is unchanged.
+- **Changed: WebSockets work.** The opening request is checked. **The messages sent after it are not inspected:** any program on your computer can send data, including secrets, through a WebSocket to any host Browse allows. Agent mode still refuses WebSockets.
+
+### Desktop app
+
+- **Changed (Linux):** allowing several sites at once asks for your password once, not once per site. Allowing a site no longer restarts protection, and cancelling the password prompt leaves the site blocked and your settings unchanged.
 - Changed: Your setup shows where you stand and folds the longer explanation away.
+- Fixed: dialogs taller than the window (Your setup, Jump to, New agent) ran off both edges with their buttons out of reach. Dialogs now fit the window and scroll, with the buttons kept in view.
 - Fixed: on first run, choosing Protect computer closed the chooser instead of showing what it changes and asking you to confirm.
+
+### Linux Protect
+
+- **New: Node tools and Claude Code work under Protect computer.** DenyOut sets `NODE_EXTRA_CA_CERTS` for your account while Protect is on and removes it when it is off; a value you set yourself is left alone. Log out and back in after turning Protect on for the first time.
+- The protection service is now revision 2.
+
+### Install and update
+
 - Fixed (Linux, macOS): installing or updating DenyOut could close unrelated programs. Any process with a file or folder named `denyout` among its arguments (an editor, a shell, a git command) was taken for an old copy of DenyOut and ended. Only DenyOut's own programs are stopped now.
 
 ## 0.5.1 - New design and protection service updates (2026-12-12)

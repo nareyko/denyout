@@ -20,7 +20,7 @@ func TestParseRevisionTag(t *testing.T) {
 			t.Errorf("%q parsed as %d", tag, n)
 		}
 	}
-	if RevisionTag(HelperRevision) != "rev1" {
+	if RevisionTag(HelperRevision) != "rev2" {
 		t.Fatal(RevisionTag(HelperRevision))
 	}
 }
@@ -33,7 +33,8 @@ func TestCapsReplyRevision(t *testing.T) {
 	}{
 		// v0.4.21 to v0.5.0: no revision; version= is the file name.
 		{"OK caps caps1 quic1 tun1 vpn1 fail1 audit1 capin1 pcap1 sep1 version=denyout-cli", 0, true},
-		{"OK caps caps1 quic1 sep1 rev1 version=denyout-cli", 1, false},
+		{"OK caps caps1 quic1 sep1 rev1 version=denyout-cli", 1, true}, // v0.5.1
+		{"OK caps caps1 quic1 sep1 rev2 version=denyout-cli", 2, false},
 		{"OK caps caps1 rev2 sep1", 2, false},
 		{"OK caps caps1 rev1 rev3 rev2", 3, false},
 		{"OK caps caps1 revx rev01 rev-5 sep1", 0, true},
@@ -75,7 +76,7 @@ func legacyParseCaps(resp string) CapsReply {
 // Older apps must keep working with this helper: the revision is one more tag to them.
 func TestRevisionTagIgnoredByOlderApps(t *testing.T) {
 	line, _ := handleCapsReplyForTest()
-	if !slices.Contains(strings.Fields(line), "rev1") {
+	if !slices.Contains(strings.Fields(line), "rev2") {
 		t.Fatalf("caps reply lacks the revision: %q", line)
 	}
 	old := legacyParseCaps(line)
@@ -122,7 +123,7 @@ func (f *fakeUpdate) updater() helperUpdater {
 }
 
 func TestUpdateHelperInstallsOnce(t *testing.T) {
-	f := &fakeUpdate{revs: []int{0, 1}, src: "/home/u/.local/bin/denyout-cli", srcRev: 1}
+	f := &fakeUpdate{revs: []int{MinHelperRevision - 1, MinHelperRevision}, src: "/home/u/.local/bin/denyout-cli", srcRev: MinHelperRevision}
 	ok, err := f.updater().run(1000)
 	if err != nil || !ok {
 		t.Fatal(ok, err)
@@ -134,7 +135,7 @@ func TestUpdateHelperInstallsOnce(t *testing.T) {
 }
 
 func TestUpdateHelperAsRootNoPrompt(t *testing.T) {
-	f := &fakeUpdate{revs: []int{0, 1}, src: "/usr/local/bin/denyout-cli", srcRev: 1, root: true}
+	f := &fakeUpdate{revs: []int{MinHelperRevision - 1, MinHelperRevision}, src: "/usr/local/bin/denyout-cli", srcRev: MinHelperRevision, root: true}
 	if ok, err := f.updater().run(1000); err != nil || !ok || f.installs != 1 || len(f.elevated) != 0 {
 		t.Fatal(ok, err, f.installs, f.elevated)
 	}
@@ -142,7 +143,7 @@ func TestUpdateHelperAsRootNoPrompt(t *testing.T) {
 
 func TestUpdateHelperNeverDowngrades(t *testing.T) {
 	for _, rev := range []int{MinHelperRevision, MinHelperRevision + 1, 9} {
-		f := &fakeUpdate{revs: []int{rev}, src: "/x/denyout-cli", srcRev: 1}
+		f := &fakeUpdate{revs: []int{rev}, src: "/x/denyout-cli", srcRev: MinHelperRevision}
 		ok, err := f.updater().run(1000)
 		if ok || err != nil || len(f.elevated) != 0 {
 			t.Fatalf("rev %d: %v %v %v", rev, ok, err, f.elevated)
@@ -154,8 +155,8 @@ func TestUpdateHelperNeverDowngrades(t *testing.T) {
 // denyout-cli that is not newer than the running helper (stale one on PATH).
 func TestUpdateHelperRefusesOldSource(t *testing.T) {
 	for name, f := range map[string]*fakeUpdate{
-		"installed copy": {revs: []int{0}, src: "/usr/lib/denyout/denyout-cli", srcRev: 1, installed: true},
-		"old cli":        {revs: []int{0}, src: "/usr/local/bin/denyout-cli", srcRev: 0},
+		"installed copy": {revs: []int{MinHelperRevision - 1}, src: "/usr/lib/denyout/denyout-cli", srcRev: MinHelperRevision, installed: true},
+		"old cli":        {revs: []int{MinHelperRevision - 1}, src: "/usr/local/bin/denyout-cli", srcRev: 0},
 	} {
 		_, err := f.updater().run(1000)
 		if !errors.Is(err, ErrHelperSourceOutdated) || len(f.elevated) != 0 {
@@ -165,7 +166,7 @@ func TestUpdateHelperRefusesOldSource(t *testing.T) {
 }
 
 func TestUpdateHelperCancelKeepsOldHelper(t *testing.T) {
-	f := &fakeUpdate{revs: []int{0}, src: "/x/denyout-cli", srcRev: 1,
+	f := &fakeUpdate{revs: []int{MinHelperRevision - 1}, src: "/x/denyout-cli", srcRev: MinHelperRevision,
 		elevErr: fmt.Errorf("%w (linux): %w: sudo: a password is required", ErrNeedsAdmin, ErrElevationRefused)}
 	ok, err := f.updater().run(1000)
 	if ok || !errors.Is(err, ErrNotAuthorized) || len(f.elevated) != 1 || f.installs != 0 {
@@ -178,7 +179,7 @@ func TestUpdateHelperCancelKeepsOldHelper(t *testing.T) {
 
 // The command ran as root and failed: that is not "cancelled".
 func TestUpdateHelperFailedInstallIsNotCancel(t *testing.T) {
-	f := &fakeUpdate{revs: []int{0}, src: "/x/denyout-cli", srcRev: 1,
+	f := &fakeUpdate{revs: []int{MinHelperRevision - 1}, src: "/x/denyout-cli", srcRev: MinHelperRevision,
 		elevErr: fmt.Errorf("%w (linux): denyout-cli hostctl helper-install: the helper did not start", ErrNeedsAdmin)}
 	ok, err := f.updater().run(1000)
 	if ok || !errors.Is(err, ErrHelperUpdateFailed) || errors.Is(err, ErrNotAuthorized) || len(f.elevated) != 1 {
@@ -188,7 +189,7 @@ func TestUpdateHelperFailedInstallIsNotCancel(t *testing.T) {
 
 // If the helper still reports the old revision, report it; never ask again.
 func TestUpdateHelperVerifiesRevision(t *testing.T) {
-	f := &fakeUpdate{revs: []int{0}, src: "/x/denyout-cli", srcRev: 1}
+	f := &fakeUpdate{revs: []int{MinHelperRevision - 1}, src: "/x/denyout-cli", srcRev: MinHelperRevision}
 	ok, err := f.updater().run(1000)
 	if !ok || !errors.Is(err, ErrHelperUpdateNotApplied) || len(f.elevated) != 1 {
 		t.Fatal(ok, err, f.elevated)
@@ -196,7 +197,7 @@ func TestUpdateHelperVerifiesRevision(t *testing.T) {
 }
 
 func TestUpdateHelperNeedsRunningHelper(t *testing.T) {
-	f := &fakeUpdate{capsErr: ErrHelperUnavailable, src: "/x/denyout-cli", srcRev: 1}
+	f := &fakeUpdate{capsErr: ErrHelperUnavailable, src: "/x/denyout-cli", srcRev: MinHelperRevision}
 	if _, err := f.updater().run(1000); err == nil || len(f.elevated) != 0 {
 		t.Fatal(err, f.elevated)
 	}

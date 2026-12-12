@@ -29,7 +29,7 @@ func TestProblemsShowOutdatedHelper(t *testing.T) {
 	if asked != 0 {
 		t.Fatal("showing the notice must never ask for a password")
 	}
-	rev = hostguard.HelperUpdateCheck{Running: true, Revision: 1}
+	rev = hostguard.HelperUpdateCheck{Running: true, Revision: hostguard.MinHelperRevision}
 	forgetHelperRevision()
 	if a.GetProblems().HelperOutdated || a.GetUISnapshot().HelperOutdated {
 		t.Fatal("current helper: no notice")
@@ -87,7 +87,7 @@ func TestUIUpdateHelperErrors(t *testing.T) {
 func TestHelperRevisionCached(t *testing.T) {
 	rev := hostguard.HelperUpdateCheck{Running: true, Outdated: true}
 	useHelperRevision(t, &rev, func(int) (bool, error) {
-		rev = hostguard.HelperUpdateCheck{Running: true, Revision: 1}
+		rev = hostguard.HelperUpdateCheck{Running: true, Revision: hostguard.MinHelperRevision}
 		return true, nil
 	})
 	asks := 0
