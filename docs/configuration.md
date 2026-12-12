@@ -148,7 +148,7 @@ Everything else:
 | `DENYOUT_INSTALL_OPEN` | `install.sh` | open app after install | |
 | `DENYOUT_BIN`, `DENYOUT_G6LAB_BIN` | scripts/tests | binary under test | tests only |
 | `DENYOUT_LAB_IP`, `DENYOUT_DOGFOOD_IMAGE` | scripts/lab | lab addressing and image | lab only |
-| `DENYOUT_E2E`, `DENYOUT_E2E_SKIP_ELEVATE` | scripts/tests | e2e switches | tests only |
+| `DENYOUT_E2E`, `DENYOUT_E2E_SKIP_ELEVATE`, `DENYOUT_E2E_HELPER_UPDATE`, `DENYOUT_E2E_HANDOVER`, `DENYOUT_E2E_UID`, `DENYOUT_UPDATE_TEST` | scripts/tests | e2e switches | tests only |
 | `DENYOUT_FETCH_RETRIES`, `DENYOUT_FETCH_RETRY_SECS` | scripts/tests | lab retries | lab only |
 | `DENYOUT_ALLOW_INSECURE_OVERRIDE` | scripts/tests | lab override of safety checks | never set in production |
 | `DENYOUT_CA_CERT` | desktop session env file | output only: session CA path for child tools | |

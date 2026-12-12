@@ -944,6 +944,8 @@ export default function App() {
  Problems
  {snap?.problems_alert ? (
  <span className="nav-badge" title="Needs attention" />
+ ) : snap?.helper_outdated ? (
+ <span className="nav-badge warn" title="Protection service needs an update" />
  ) : snap?.threat_lists_warn ? (
  <span className="nav-badge warn" title="Threat lists need a refresh" />
  ) : null}

@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased - New design (0.5.0)
+## 0.5.1 - New design and protection service updates (2026-12-12)
 
-**New look, same app.** Copy, behaviour and settings are unchanged. Includes a security update of dependencies: on Linux with Protect on, run one command after upgrading (below).
+**New look, and a safe way to update the Linux protection service.** Settings are unchanged. Includes a security update of dependencies: on Linux with Protect on, the app tells you that the protection service is out of date and updates it when you click Update (below).
 
 ### Desktop app
 
@@ -23,11 +23,20 @@
 ### Dependencies
 
 - **Security: Go 1.27.5 and golang.org/x/net 0.64.0 fix GO-2026-7052 in HTTP/2, reachable from the proxy.**
-- **Linux with Protect on:** the upgrade does not replace the protection helper, so the running proxy keeps the old libraries. Run this once after upgrading; your settings stay:
+- **Linux with Protect on:** the upgrade does not replace the protection service, so the running proxy keeps the old libraries until the service is updated (see Linux Protect).
+
+### Linux Protect
+
+- **New: the app tells you when the protection service is out of date.** Problems shows "Protection service needs an update" with an Update button, and the Problems item gets a dot. Your password is asked only when you click Update. Protection stays on during the update: web traffic is blocked for a moment while the service restarts, and your settings, certificate and allowed sites stay the same. If you cancel, the current service keeps running and the notice stays.
+- **Server and CLI:** `denyout-cli hostctl caps` says when the service is out of date and prints the command to update it. Run it once after upgrading; your settings stay:
 
   ```sh
-  sudo "$(command -v denyout-cli)" hostctl apply --uid "$(id -u)" --no-elevate
+  sudo "$(command -v denyout-cli)" hostctl helper-install --uid "$(id -u)" --no-elevate
   ```
+
+  `hostctl apply --uid "$(id -u)" --no-elevate` also updates it, and turns Protect on.
+- The service reports its revision in `hostctl caps` (`rev1`). This version does not replace a newer service, and does not reinstall the service from its own copy or from a `denyout-cli` that is not newer. Older apps (0.4.21 and earlier) do not check this and can still replace a newer service with their own.
+- **Fixed: web traffic could go out unfiltered for a moment while the service was reinstalled.** The installer now keeps it blocked until the new service has restored protection. The block clears itself about 30 seconds after the installer stops; see [known issues](docs/known-issues.md) to clear it at once.
 
 
 ## 0.4.21 - Security release: Linux protection runs as its own user (2026-12-10)

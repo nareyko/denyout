@@ -2,9 +2,11 @@ package hostguard
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -200,7 +202,43 @@ func runElevate(cmd *exec.Cmd, platform string) error {
 		return nil
 	}
 	detail := strings.TrimSpace(strings.Join([]string{out, errOut, err.Error()}, "\n"))
+	code := -1
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		code = ee.ExitCode()
+	}
+	if elevationRefused(filepath.Base(cmd.Path), code, errOut) {
+		return fmt.Errorf("%w (%s): %w: %s", ErrNeedsAdmin, platform, ErrElevationRefused, detail)
+	}
+	// Still ErrNeedsAdmin for existing callers; the command itself ran and failed.
 	return fmt.Errorf("%w (%s): %s", ErrNeedsAdmin, platform, detail)
+}
+
+// ErrElevationRefused means the password prompt was dismissed or the user is not
+// allowed to elevate: the command did not run. Errors from runElevate without it mean
+// the command ran (or could not be started) and failed.
+var ErrElevationRefused = errors.New("administrator authorisation was refused or cancelled")
+
+// elevationRefused tells a refused or cancelled prompt from a command that ran and
+// failed. pkexec: 126 = dialog dismissed, 127 = not authorised (a program pkexec
+// cannot find also gives 127, with "Cannot run program" on stderr). sudo -n exits 1
+// for its own refusals and says so on stderr; 1 from the command itself has other text.
+func elevationRefused(prog string, code int, stderr string) bool {
+	switch prog {
+	case "pkexec":
+		return (code == 126 || code == 127) && !strings.Contains(stderr, "Cannot run program")
+	case "sudo":
+		if code != 1 {
+			return false
+		}
+		for _, m := range []string{"sudo: a password is required", "is not in the sudoers file",
+			"is not allowed to execute", "sudo: a terminal is required", "incorrect password attempt"} {
+			if strings.Contains(stderr, m) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func shellQuote(s string) string {

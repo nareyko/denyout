@@ -157,6 +157,8 @@ export type UISnapshot = {
   computer_available?: boolean;
   agents_running?: number;
   threat_lists_warn?: boolean;
+  /** Linux: the protection service is older than this app needs. */
+  helper_outdated?: boolean;
   notice?: string;
 };
 
@@ -229,6 +231,8 @@ export type ProblemsView = {
   protection_on?: boolean;
   unhealthy?: boolean;
   threat_lists_warn?: boolean;
+  /** Linux: the protection service is older than this app needs. */
+  helper_outdated?: boolean;
   log_dir: string;
   audit_path: string;
   status: string;
@@ -343,6 +347,7 @@ type Bridge = {
  UIOpenLogs(): Promise<void>;
  UICopyLastError(): Promise<string>;
  UIRetryProtect(): Promise<void>;
+ UIUpdateHelper(): Promise<void>;
  UIDismissTamper(): Promise<void>;
  ListProfileViews(): Promise<ProfileView[]>;
  UISaveProfile(p: AgentProfile): Promise<void>;
@@ -469,6 +474,7 @@ export const api = {
  openLogs: () => bridge().UIOpenLogs(),
  copyLastError: () => bridge().UICopyLastError(),
  retryProtect: () => bridge().UIRetryProtect(),
+ updateHelper: () => bridge().UIUpdateHelper(),
  dismissTamper: () => bridge().UIDismissTamper(),
  profiles: () => bridge().ListProfileViews(),
  saveProfile: (p: AgentProfile) => bridge().UISaveProfile(p),

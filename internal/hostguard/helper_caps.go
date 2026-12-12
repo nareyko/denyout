@@ -2,8 +2,45 @@ package hostguard
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
+
+// HelperRevision numbers the helper code in this build. Raise it when a fix in the
+// helper, or in the proxy it runs, must reach installations whose helper is already
+// running: an app upgrade does not replace the root-owned copy by itself.
+//
+//	1: Go 1.27.5 and golang.org/x/net 0.64.0 (GO-2026-7052 in HTTP/2, reachable from the proxy)
+const HelperRevision = 1
+
+// MinHelperRevision is the oldest helper this app accepts without offering an update.
+// Helpers that do not report a revision (v0.4.21 to v0.5.0) are revision 0.
+const MinHelperRevision = 1
+
+// revTagPrefix starts the caps tag that carries the helper revision ("rev1").
+const revTagPrefix = "rev"
+
+// RevisionTag is the caps tag for revision n.
+func RevisionTag(n int) string { return revTagPrefix + strconv.Itoa(n) }
+
+// ParseRevisionTag reads a "revN" tag. Anything else (no digits, signs, spaces, leading
+// zeros, absurdly long numbers) is not a revision.
+func ParseRevisionTag(tag string) (int, bool) {
+	digits, ok := strings.CutPrefix(tag, revTagPrefix)
+	if !ok || digits == "" || len(digits) > 6 || (len(digits) > 1 && digits[0] == '0') {
+		return 0, false
+	}
+	for _, r := range digits {
+		if r < '0' || r > '9' {
+			return 0, false
+		}
+	}
+	n, err := strconv.Atoi(digits)
+	if err != nil {
+		return 0, false
+	}
+	return n, true
+}
 
 // Helper capability tags advertised by a current helper-serve.
 const (
@@ -28,8 +65,13 @@ type CapsReply struct {
 	OK      bool
 	Caps    []string
 	Version string // optional denyout version / build id
-	Raw     string
+	// Revision is the helper's HelperRevision; 0 when it does not report one.
+	Revision int
+	Raw      string
 }
+
+// Outdated reports whether a reachable helper is older than this app needs.
+func (c CapsReply) Outdated() bool { return c.OK && c.Revision < MinHelperRevision }
 
 // FormatCapsReply builds the helper response for verb "caps".
 func FormatCapsReply(version string, caps ...string) string {
@@ -62,6 +104,11 @@ func ParseCapsReply(resp string) CapsReply {
 			continue
 		case strings.HasPrefix(f, "version="):
 			out.Version = strings.TrimPrefix(f, "version=")
+		case strings.HasPrefix(f, revTagPrefix):
+			// Older apps keep this as an unknown tag, which they ignore.
+			if n, ok := ParseRevisionTag(f); ok && n > out.Revision {
+				out.Revision = n
+			}
 		default:
 			out.Caps = append(out.Caps, f)
 		}

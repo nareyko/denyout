@@ -32,6 +32,7 @@ func (a *App) GetUISnapshot() UISnapshot {
 	_ = a.ensureThreatStore(false)
 	// Refresh fullscreen detect outside a.mu (probes may exec; presence has its own lock).
 	a.pollFullscreenOnce()
+	outdated := helperOutdated()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	mode := uiModeLocked(a)
@@ -157,6 +158,7 @@ func (a *App) GetUISnapshot() UISnapshot {
 		ComputerAvailable:  a.state.ComputerAvailable,
 		AgentsRunning:      agentsRunning,
 		ThreatListsWarn:    a.threatNeedsAttentionLocked(),
+		HelperOutdated:     outdated,
 		Notice:             strings.TrimSpace(a.legacySessionNote),
 		QuietWhileAway:     !a.state.QuietWhileAwayOff,
 		Away:               a.isAwayLocked(),

@@ -42,6 +42,8 @@ type helperAPI struct {
 	trustCA            func(path string) (updated []string, err error) // browsers
 	untrust            func() error                                    // browsers
 	running            func(browsers []string) []string                // browsers that are open
+	revision           func() hostguard.HelperUpdateCheck              // never asks for a password
+	update             func(uid int) (bool, error)                     // asks for the password
 	caCert             string                                          // the helper's public CA certificate
 	log                string                                          // the proxy's audit log
 }
@@ -61,8 +63,15 @@ func liveHelper() helperAPI {
 		trustCA:            hostguard.TrustCAForUserBrowsers,
 		untrust:            hostguard.UntrustCAForUserBrowsers,
 		running:            hostguard.RunningBrowsers,
-		caCert:             hostguard.ManagedCACert,
-		log:                hostguard.ManagedAuditLog,
+		revision: func() hostguard.HelperUpdateCheck {
+			if hostguard.ElevateDisabledByEnv() {
+				return hostguard.HelperUpdateCheck{}
+			}
+			return hostguard.CheckHelperRevision()
+		},
+		update: hostguard.UpdateHelper,
+		caCert: hostguard.ManagedCACert,
+		log:    hostguard.ManagedAuditLog,
 	}
 }
 

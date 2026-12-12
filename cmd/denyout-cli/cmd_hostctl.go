@@ -33,7 +33,7 @@ const hostctlUsage = `Usage: denyout-cli hostctl apply|remove|teardown|policy|re
   vpn-egress-rollback-plan  print remove commands for that plan (not executed).
   vpn-egress-apply --iface IF  apply mark→VPN routes (requires DENYOUT_VPN_EGRESS_E2E=1 + admin/helper).
   vpn-egress-remove  remove VPN egress routes (admin/helper).
-  caps  print helper capability tags (quic1 tun1 vpn1 fail1).
+  caps  print helper capability tags (quic1 tun1 vpn1 fail1) and its revision (rev1); notes an outdated helper.
   fail-policy open|closed|status  set or show what the helper does when the proxy stops
     (open = keep the internet working, closed = block web traffic until it recovers).
   audit-tail [N] [--json]  print the helper's last N handled mutating requests (who, which
@@ -68,6 +68,7 @@ type hostctlOps struct {
 	tunCallReal      func(verb string, uid int) (string, error)
 	tunCallRealMITM  func(verb string, uid int) (string, error)
 	caps             func() (string, error)
+	cliPath          func() string // this denyout-cli, "" if it is the helper's own copy
 	vpnApplyHelper   func(iface string) (string, error)
 	vpnApplyLocal    func(iface string) error
 	vpnRemoveHelper  func() (string, error)
@@ -113,6 +114,7 @@ func realHostctlOps() hostctlOps {
 			}
 			return c.Raw, nil
 		},
+		cliPath:          hostguard.UpdateSourcePath,
 		vpnApplyHelper:   hostguard.HelperVPNEgressApply,
 		vpnApplyLocal:    tun.ApplyVPNEgress,
 		vpnRemoveHelper:  hostguard.HelperVPNEgressRemove,
@@ -286,7 +288,23 @@ func hostctlCaps(_ string, _ []string) int {
 		return hostctlFail("caps", err)
 	}
 	fmt.Println(c)
+	if r := hostguard.ParseCapsReply(c); r.Outdated() {
+		uid, _ := hostOps.currentUID()
+		fmt.Fprint(os.Stderr, helperOutdatedNote(r.Revision, uid, hostOps.cliPath()))
+	}
 	return 0
+}
+
+// helperOutdatedNote tells an administrator how to update an outdated helper. The
+// command installs this denyout-cli; it keeps the policy, the CA, the allowed sites and
+// whether Protect is on.
+func helperOutdatedNote(rev, uid int, cli string) string {
+	if cli == "" {
+		cli = `$(command -v denyout-cli)`
+	}
+	return fmt.Sprintf("The protection service is out of date (revision %d, this version needs %d).\n"+
+		"Update it, keeping your settings:\n  sudo \"%s\" hostctl helper-install --uid %d --no-elevate\n",
+		rev, hostguard.MinHelperRevision, cli, uid)
 }
 
 func hostctlVPNPlan(_ string, rest []string) int {

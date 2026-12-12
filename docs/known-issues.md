@@ -26,6 +26,8 @@ Short honest list. Full discussion: [GitHub Issues](https://github.com/nareyko/d
 
 14. **Unusual IPv4 spellings.** Decimal or hex forms of an address (for example `2130706433`) can be resolved differently by a CGO build (the desktop GUI) than by the proxy's own check. Pure Go builds (`denyout-cli`) are not affected.
 
+16. **Linux: web traffic is blocked for a moment while the protection service is updated or reinstalled.** The installer blocks your account's web traffic until the new service has restored Protect, so nothing goes out unfiltered. The block clears itself about 30 seconds after the installer stops, also if it was killed. To clear it at once: `sudo nft delete table inet denyout_handover`. Protect Off and uninstall also remove it. An app from before 0.5.1 (0.4.21 included) does not check the service revision and can still replace a newer service with its older one; update the app, then click Update in Problems.
+
 15. **Small items:** a short HTTP/1.0 request can stall the first read for a moment; passthrough tunnels are not closed on proxy shutdown.
 
 ## Reporting
