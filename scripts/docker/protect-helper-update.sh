@@ -37,6 +37,13 @@ policy() { "$HELPER_BIN" hostctl policy show 2>/dev/null; }
 revision() { as_owner "$CLI" hostctl caps 2>/dev/null | grep -o 'rev[0-9]*' | head -1; }
 sudo_on() { echo "$OWNER ALL=(ALL) NOPASSWD: ALL" >/etc/sudoers.d/test; }
 sudo_off() { rm -f /etc/sudoers.d/test; }
+wait_for() { for _ in $(seq 1 100); do "$@" >/dev/null 2>&1 && return 0; sleep 0.1; done; return 1; }
+# An installer stuck in the hand-over (holds and re-arms the block) until killed.
+start_guard() {
+  DENYOUT_E2E_HANDOVER=1 DENYOUT_E2E_UID=1000 /work/update.test -test.run TestE2EHoldHandoverGuard -test.v >/tmp/guard.log 2>&1 &
+  GPID=$!
+  wait_for nft list table inet denyout_handover
+}
 # The app's Update button. PATH decides which denyout-cli it finds, as for the GUI.
 app_update() { setpriv --reuid=1000 --regid=1000 --init-groups env HOME="$HOMEDIR" PATH="$1:/usr/bin:/bin" \
   DENYOUT_E2E_HELPER_UPDATE=1 DENYOUT_E2E_UID=1000 /work/update.test -test.run TestE2EUpdateHelper -test.v 2>&1 | grep update-result; }
@@ -154,6 +161,30 @@ echo "--- an older app against the new helper"
 check "old CLI reads caps" sh -c "setpriv --reuid=1000 --regid=1000 --init-groups /tmp/old-cli hostctl caps | grep -q 'sep1.*rev1'"
 check "old CLI turns Protect on without a password" setpriv --reuid=1000 --regid=1000 --init-groups env HOME="$HOMEDIR" /tmp/old-cli hostctl apply --uid 1000
 check "old CLI reads the policy" sh -c "setpriv --reuid=1000 --regid=1000 --init-groups env HOME=$HOMEDIR /tmp/old-cli hostctl policy show | grep -q '${ALLOWED#https://}'"
+echo "--- an installer killed while it holds the hand-over block"
+start_guard
+kill -9 "$GPID"; wait "$GPID" 2>/dev/null
+check "Protect Off as administrator" "$CLI" hostctl remove --no-elevate --uid 1000
+refuse "Protect Off removed the block" nft list table inet denyout_handover
+check "unlisted site loads after Off" test "$(status_of $UNLISTED)" = 200
+start_guard
+check "the block holds while the installer runs" test "$(status_of $UNLISTED)" != 200
+sleep 7   # past one re-arm
+check "still held after a re-arm" test "$(status_of $UNLISTED)" != 200
+kill -9 "$GPID"; wait "$GPID" 2>/dev/null
+t0=$(date +%s); freed=no
+while [ $(( $(date +%s) - t0 )) -lt 45 ]; do
+  if [ "$(status_of $UNLISTED)" = 200 ]; then freed=yes; break; fi
+  sleep 1
+done
+echo "     block cleared $(( $(date +%s) - t0 ))s after the installer was killed"
+check "a killed installer leaves no permanent block" test $freed = yes
+start_guard
+kill -9 "$GPID"; wait "$GPID" 2>/dev/null
+"$CLI" uninstall --yes >/tmp/uninstall.log 2>&1
+refuse "uninstall removed the block" nft list table inet denyout_handover
+refuse "uninstall removed the helper" pgrep -f '[h]ostctl helper-serve'
+
 if [ "$fails" = 0 ]; then echo "protect-helper-update $OLD_TAG -> $NEW_TAG ($UPGRADE_PATH): OK"; else
   echo "protect-helper-update $OLD_TAG -> $NEW_TAG ($UPGRADE_PATH): $fails FAILED"
   for f in /tmp/install-old.log /tmp/old-apply.log /tmp/install-new.log /tmp/caps.err; do echo "== $f"; tail -8 $f 2>/dev/null; done

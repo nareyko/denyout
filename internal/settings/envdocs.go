@@ -44,6 +44,7 @@ var OtherEnv = []EnvDoc{
 	{"DENYOUT_E2E", "scripts/tests", "Enable end-to-end test paths.", "Tests only."},
 	{"DENYOUT_E2E_SKIP_ELEVATE", "scripts/tests", "Skip elevation in e2e.", "Tests only."},
 	{"DENYOUT_E2E_HELPER_UPDATE", "scripts/tests", "Run the helper update e2e test.", "Tests only."},
+	{"DENYOUT_E2E_HANDOVER", "scripts/tests", "Run the hand-over guard e2e test.", "Tests only."},
 	{"DENYOUT_E2E_UID", "scripts/tests", "Owner uid for the helper update e2e test.", "Tests only."},
 	{"DENYOUT_UPDATE_TEST", "scripts/tests", "Path of the helper update test binary.", "Tests only."},
 	{"DENYOUT_FETCH_RETRIES", "scripts/tests", "Lab fetch retry count.", "Lab only."},
