@@ -219,6 +219,9 @@ func (b *Bridge) UISetSilentWhenOpen(on bool) error     { return b.app.UISetSile
 func (b *Bridge) UISetDecisionTimeoutSec(sec int) error { return b.app.UISetDecisionTimeoutSec(sec) }
 func (b *Bridge) UISetReaskIntervalSec(sec int) error   { return b.app.UISetReaskIntervalSec(sec) }
 func (b *Bridge) UIRemoveTimedAllow(host string) error  { return b.app.UIRemoveTimedAllow(host) }
+func (b *Bridge) UIRemoveScopedAllow(profileID, host string) error {
+	return b.app.UIRemoveScopedAllow(profileID, host)
+}
 func (b *Bridge) UIRemoveTimedDeny(host, reason string) error {
 	return b.app.UIRemoveTimedDeny(host, reason)
 }

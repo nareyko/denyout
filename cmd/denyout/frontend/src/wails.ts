@@ -8,6 +8,17 @@ export type DenialQuery = {
  limit?: number;
 };
 
+/** What already allows a host for the program whose request was blocked. */
+export type AllowState = {
+ /** Absent: nothing allows it, so offer to. */
+ scope?: "always" | "timed" | "run" | "agent" | "agent_list" | "agent_run";
+ entry?: string;
+ until?: string;
+ profile_id?: string;
+ computer?: "always" | "timed";
+ agent_running?: boolean;
+};
+
 export type DenialView = {
  id: string;
  ts: string;
@@ -26,6 +37,7 @@ export type DenialView = {
  rule?: string;
  fix?: string;
  allow_helps?: boolean;
+ allow?: AllowState;
 };
 
 export type DiagCheck = {
@@ -127,6 +139,7 @@ export type UISnapshot = {
  last_deny_url: string;
  last_deny_summary: string;
  last_deny_process?: string;
+ last_deny_allow?: AllowState;
  blocked_today: number;
  your_setup_shown: boolean;
  setup_done: boolean;
@@ -334,6 +347,7 @@ type Bridge = {
  UISetDecisionTimeoutSec(sec: number): Promise<void>;
  UISetReaskIntervalSec(sec: number): Promise<void>;
  UIRemoveTimedAllow(host: string): Promise<void>;
+ UIRemoveScopedAllow(profileID: string, host: string): Promise<void>;
  UIRemoveTimedDeny(host: string, reason: string): Promise<void>;
  UISetAutostart(on: boolean): Promise<void>;
  UIEnableSafeDesktop(): Promise<void>;
@@ -461,6 +475,8 @@ export const api = {
  setDecisionTimeout: (sec: number) => bridge().UISetDecisionTimeoutSec(sec),
  setReaskInterval: (sec: number) => bridge().UISetReaskIntervalSec(sec),
  removeTimedAllow: (host: string) => bridge().UIRemoveTimedAllow(host),
+ removeScopedAllow: (profileID: string, host: string) =>
+ bridge().UIRemoveScopedAllow(profileID, host),
  removeTimedDeny: (host: string, reason: string) => bridge().UIRemoveTimedDeny(host, reason),
  setAutostart: (on: boolean) => bridge().UISetAutostart(on),
  enableSafe: () => bridge().UIEnableSafeDesktop(),

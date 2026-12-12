@@ -152,6 +152,7 @@ func (a *App) ListDenials(q DenialQuery) ([]DenialView, error) {
 	reasonF := strings.TrimSpace(q.Reason)
 	procF := strings.TrimSpace(q.Process)
 
+	profiles := map[string]*AgentProfile{}
 	out := make([]DenialView, 0, len(events))
 	for i := len(events) - 1; i >= 0; i-- {
 		e := events[i]
@@ -204,6 +205,9 @@ func (a *App) ListDenials(q DenialQuery) ([]DenialView, error) {
 			id = fmt.Sprintf("%s|%s|%d", e.TS, host, i)
 		}
 		ex := explain.Describe(code)
+		a.mu.Lock()
+		allow := a.allowStateLocked(host, e.Process, profiles)
+		a.mu.Unlock()
 		out = append(out, DenialView{
 			ID:            id,
 			TS:            e.TS,
@@ -222,6 +226,7 @@ func (a *App) ListDenials(q DenialQuery) ([]DenialView, error) {
 			Rule:          explain.RuleLabel(code, e.Detectors),
 			Fix:           ex.Fix,
 			AllowHelps:    ex.AllowHelps,
+			Allow:         allow,
 		})
 		if len(out) >= limit {
 			break
@@ -291,6 +296,7 @@ func (a *App) UIRemoveAlwaysAllow(host string) error {
 func (a *App) UIRemoveTimedAllow(host string) error {
 	h := strings.ToLower(strings.TrimSpace(host))
 	a.mu.Lock()
+	had := len(a.state.TimedAllows)
 	out := a.state.TimedAllows[:0]
 	for _, t := range a.state.TimedAllows {
 		if strings.ToLower(strings.TrimSpace(t.Host)) != h {
@@ -298,6 +304,11 @@ func (a *App) UIRemoveTimedAllow(host string) error {
 		}
 	}
 	a.state.TimedAllows = out
+	if len(out) == had {
+		a.mu.Unlock()
+		return nil // already removed or expired: no restart
+	}
+	permanent := containsFold(a.state.AlwaysAllowHosts, h)
 	st := a.state
 	sess := a.session
 	wasProxy := a.proxyd != nil
@@ -305,6 +316,9 @@ func (a *App) UIRemoveTimedAllow(host string) error {
 	LogBlock("timed_allow_remove", map[string]any{"host": host, "source": "ui"})
 	if err := SaveState(st); err != nil {
 		return err
+	}
+	if permanent {
+		return nil // still allowed: leave the live allow alone
 	}
 	if sess != nil {
 		sess.RevokeHost(host)

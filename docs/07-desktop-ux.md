@@ -260,6 +260,8 @@ Tip: lists, diagnostics, whole-PC Agents only.
 
 **Sites I've allowed or silenced** - Allowed + Silenced (Keep blocked) + filter + Undo last allow. 
 
+**Already allowed** - History and Home show a chip instead of the Allow button, with **Remove** beside it: **Allowed**, **Allowed until HH:MM** (also offers **Always allow**), **Allowed until protection stops**, and for an agent's block **Allowed for this agent**, **Allowed until this agent stops** or **On this agent's allow list** (secret checks still apply). The computer-wide list does not count as allowed for an agent. A silenced block shows **Silenced** and **Remove** in the History drawer.
+
 **Optional lists (not core)** - OISD small / OISD big / StevenBlack (default off. Ad/tracker warning on enable). Not network-wide adblocking. 
 
 **Agents only (whole PC)** - "Almost nobody needs this" + confirm. 

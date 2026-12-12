@@ -152,8 +152,15 @@ func (a *App) runDecisionBatch(batch []queuedDecision, taught bool) {
 		if _, ok := seen[k]; ok {
 			continue
 		}
+		// Allowed since it was queued (from History, say): do not ask again.
+		if a.allowStateFor(it.Host, wrapProcessName(it.ProfileID)).releases(it.Reason) {
+			continue
+		}
 		seen[k] = it
 		order = append(order, k)
+	}
+	if len(order) == 0 {
+		return
 	}
 	if len(order) == 1 {
 		it := seen[order[0]]

@@ -69,10 +69,10 @@ func (a *App) UIApplyAllowPack(profileID, packID string) ([]string, error) {
 	if err := SaveProfile(p); err != nil {
 		return nil, err
 	}
-	if err := a.reapplyRunningProfile(profileID); err != nil {
-		return added, err
-	}
-	if len(added) > 0 {
+	if len(added) > 0 { // nothing new: leave a running agent alone
+		if err := a.reapplyRunningProfile(profileID); err != nil {
+			return added, err
+		}
 		LogBlock("pack_allow", map[string]any{"profile_id": profileID, "pack_id": packID, "hosts": added})
 	}
 	return added, nil

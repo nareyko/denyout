@@ -165,6 +165,19 @@ func (e *Engine) AllowHost(host, reason string) {
 	e.Cfg.Allow = append(e.Cfg.Allow, Rule{Host: host, Reason: reason})
 }
 
+// UserAllowEntry returns the allow entry the user granted (Always or Once) that
+// covers host. Preset and agent-list rules do not count.
+func (e *Engine) UserAllowEntry(host string) (string, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, r := range e.Cfg.Allow {
+		if (r.Reason == "user_always" || r.Reason == "user_once") && HostMatch(r.Host, host) {
+			return r.Host, true
+		}
+	}
+	return "", false
+}
+
 // RevokeHost removes a host from the in-memory allowlist (Undo Allow / timed expiry).
 func (e *Engine) RevokeHost(host string) {
 	host = normalizeHost(host)

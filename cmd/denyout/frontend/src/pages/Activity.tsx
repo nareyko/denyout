@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { AllowStatus, notForAgentNote, useRemoveAllow } from "../components/AllowControl";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { Tip, tipGone } from "../components/Tip";
+import { formatUntil } from "../formatUntil";
 import { humanReasonLabel } from "../reasonLabels";
 import { api, DenialView, LocalAnalytics, UISnapshot } from "../wails";
 
@@ -126,13 +128,61 @@ export function Activity({
  return Array.from(best.values()).sort((a, b) => (a.ts < b.ts ? 1 : -1));
  }, [rows, groupByHost]);
 
- const selectedHosts = useMemo(() => {
+ // Bulk allow writes the computer-wide list, so hosts already on it are left out.
+ const [selectedHosts, alreadyAllowed] = useMemo(() => {
  const hosts = new Set<string>();
+ const done = new Set<string>();
  for (const r of displayRows) {
- if (checked[r.id] && r.host) hosts.add(r.host);
+ if (!checked[r.id] || !r.host) continue;
+ (r.allow?.computer === "always" ? done : hosts).add(r.host);
  }
- return Array.from(hosts);
+ return [Array.from(hosts), done.size];
  }, [checked, displayRows]);
+
+ const removal = useRemoveAllow(
+ snap,
+ async (host) => {
+ setErr("");
+ setInfo("Removed the allow for " + host);
+ await load();
+ },
+ (e) => {
+ setInfo("");
+ setErr(String(e));
+ },
+ );
+
+ /** The Keep blocked choice in force for a row, if any. */
+ function silence(row: DenialView): { label: string; remove: () => Promise<void> } | null {
+ const code = denialReason(row);
+ const host = (row.host || "").toLowerCase();
+ if (row.remembered) {
+ return { label: "Silenced", remove: () => api.forgetKeep(row.host, code) };
+ }
+ const timed = (snap?.timed_denies || []).find(
+ (t) => t.host.toLowerCase() === host && (t.reason || "") === code,
+ );
+ if (!timed) return null;
+ return {
+ label: "Silenced until " + formatUntil(timed.expires_at),
+ remove: () => api.removeTimedDeny(timed.host, code),
+ };
+ }
+
+ async function removeSilence(remove: () => Promise<void>) {
+ setDecisionBusy(true);
+ setErr("");
+ try {
+ await remove();
+ setInfo("Removed. DenyOut will ask about this block again.");
+ await load();
+ } catch (e) {
+ setInfo("");
+ setErr(String(e));
+ } finally {
+ setDecisionBusy(false);
+ }
+ }
 
  function denialReason(row: DenialView): string {
  return row.primary_reason || row.reasons?.[0] || "";
@@ -279,6 +329,9 @@ export function Activity({
  <button className="btn primary" onClick={() => void bulkAllow()}>
  Allow selected ({selectedHosts.length})
  </button>
+ )}
+ {selectMode && alreadyAllowed > 0 && (
+ <span className="muted">Already allowed: {alreadyAllowed}</span>
  )}
  <button className="btn subtle" onClick={() => void load()} disabled={busy}>
  Refresh
@@ -455,10 +508,21 @@ export function Activity({
  <span className="muted">IP — no allow</span>
  ) : r.allow_helps === false ? (
  <span className="muted">Open for options</span>
+ ) : r.allow?.scope ? (
+ <AllowStatus
+ state={r.allow}
+ busy={removal.busy}
+ onRemove={() => removal.request(r.allow!, r.host)}
+ />
  ) : (
+ <>
  <button className="btn subtle" onClick={() => requestAlwaysAllow(r)}>
  Allow this site
  </button>
+ {notForAgentNote(r.allow) ? (
+ <span className="muted">{notForAgentNote(r.allow)}</span>
+ ) : null}
+ </>
  )}
  </div>
  </td>
@@ -483,6 +547,39 @@ export function Activity({
  {selected.fix ? <p className="muted">{selected.fix}</p> : null}
  <p className="url muted">{selected.url || " - "}</p>
  <div className="row-actions">
+ {(() => {
+ const state = selected.allow;
+ const noAllow = looksLikeIP(selected.host) || selected.allow_helps === false;
+ const allowed = !noAllow && state?.scope ? state : null;
+ const kept = silence(selected);
+ const agentRow = (selected.process || "").startsWith("wrap:");
+ // An allow never releases these, so "Keep blocked" still means something.
+ const stillBlocks = ["canary_detected", "host_denied"].includes(denialReason(selected));
+ return (
+ <>
+ {allowed ? (
+ <AllowStatus
+ state={allowed}
+ busy={removal.busy}
+ onAlways={() => requestAlwaysAllow(selected)}
+ onRemove={() => removal.request(allowed, selected.host)}
+ />
+ ) : null}
+ {/* "Keep blocked" on an allowed site would not block it, so it is not offered. */}
+ {allowed && !stillBlocks ? null : kept ? (
+ <>
+ <span className="chip" title="You chose Keep blocked">
+ {kept.label}
+ </span>
+ <button
+ className="btn subtle"
+ disabled={decisionBusy}
+ onClick={() => void removeSilence(kept.remove)}
+ >
+ Remove
+ </button>
+ </>
+ ) : (
  <button
  className="btn primary"
  disabled={decisionBusy}
@@ -490,6 +587,7 @@ export function Activity({
  >
  Keep blocked
  </button>
+ )}
  {looksLikeIP(selected.host) ? (
  <p className="muted" style={{ margin: 0 }}>
  Raw IPs cannot be allowed here. Under Protect computer, many public IPs are
@@ -499,21 +597,39 @@ export function Activity({
  <p className="muted" style={{ margin: 0 }}>
  Allowing the site would not release this block.
  </p>
- ) : (
+ ) : allowed ? null : (
  <>
+ {agentRow && !state?.agent_running ? null : (
  <button
  className="btn"
  disabled={decisionBusy}
- title="Allows this site for 15 minutes, then blocks again"
+ title={
+ agentRow
+ ? "Allows this site until the agent stops"
+ : "Allows this site for 15 minutes, then blocks again"
+ }
  onClick={() => void decide(selected, "allow_once")}
  >
- Allow once (15 min)
+ {agentRow ? "Allow for this run" : "Allow once (15 min)"}
  </button>
- <button className="btn" disabled={decisionBusy} onClick={() => requestAlwaysAllow(selected)}>
- Always for this site
+ )}
+ <button
+ className="btn"
+ disabled={decisionBusy}
+ onClick={() => requestAlwaysAllow(selected)}
+ >
+ Allow this site
  </button>
+ {notForAgentNote(state) ? (
+ <p className="muted" style={{ margin: 0 }}>
+ {notForAgentNote(state)}
+ </p>
+ ) : null}
  </>
  )}
+ </>
+ );
+ })()}
  <button className="btn subtle" onClick={() => copy(selected.url || selected.host)}>
  Copy URL
  </button>
@@ -576,6 +692,7 @@ export function Activity({
  onConfirm={() => void confirmAlwaysAllow()}
  />
  ) : null}
+ {removal.modal}
  </div>
  );
 }

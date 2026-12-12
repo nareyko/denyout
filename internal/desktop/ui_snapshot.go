@@ -140,6 +140,7 @@ func (a *App) GetUISnapshot() UISnapshot {
 		LastDenyURL:        lastURL,
 		LastDenySummary:    lastSum,
 		LastDenyProcess:    lastProc,
+		LastDenyAllow:      a.allowStateLocked(lastHost, lastProc, nil),
 		BlockedToday:       countBlockedToday(AuditLogPath(), time.Now()),
 		YourSetupShown:     a.state.YourSetupShown,
 		SetupDone:          a.state.SetupDone,

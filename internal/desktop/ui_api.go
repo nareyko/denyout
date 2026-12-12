@@ -20,6 +20,8 @@ type DenialView struct {
 	Rule       string `json:"rule,omitempty"`        // which rule fired
 	Fix        string `json:"fix,omitempty"`         // safe next step
 	AllowHelps bool   `json:"allow_helps,omitempty"` // allowing the site releases this block
+	// Allow is what already allows the host for this program.
+	Allow AllowState `json:"allow"`
 }
 
 // DenialQuery filters ListDenials.
@@ -55,6 +57,7 @@ type UISnapshot struct {
 	LastDenyURL         string          `json:"last_deny_url"`
 	LastDenySummary     string          `json:"last_deny_summary"`
 	LastDenyProcess     string          `json:"last_deny_process,omitempty"`
+	LastDenyAllow       AllowState      `json:"last_deny_allow"`
 	BlockedToday        int             `json:"blocked_today"`
 	YourSetupShown      bool            `json:"your_setup_shown"`
 	SetupDone           bool            `json:"setup_done"`

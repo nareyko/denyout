@@ -52,6 +52,7 @@ export function Profiles({
  const [packs, setPacks] = useState<AllowPack[]>([]);
  const [addPackID, setAddPackID] = useState("");
  const [addHost, setAddHost] = useState("");
+ const [addHostNote, setAddHostNote] = useState("");
  const [confirm, setConfirm] = useState<null | {
  title: string;
  body: string;
@@ -105,6 +106,17 @@ export function Profiles({
  window.addEventListener("keydown", onKey, true);
  return () => window.removeEventListener("keydown", onKey, true);
  }, [edit, confirm, escDeferred]);
+
+ function addToList() {
+ const h = addHost.trim().toLowerCase();
+ if (!h || !edit) return;
+ setAddHost("");
+ if ((edit.extra_allow || []).some((x) => x.toLowerCase() === h)) {
+ setAddHostNote(h + " is already on the list.");
+ return;
+ }
+ setEdit({ ...edit, extra_allow: [...(edit.extra_allow || []), h] });
+ }
 
  function openNewForm() {
  const p = emptyProfile();
@@ -578,11 +590,16 @@ export function Profiles({
  onChange={(e) => setAddPackID(e.target.value)}
  >
  <option value="">Add pack...</option>
- {packs.map((pk) => (
- <option key={pk.id} value={pk.id}>
+ {packs.map((pk) => {
+ // Nothing left to add: every host of the pack is on the list.
+ const added = (pk.hosts || []).every((h) => (edit.extra_allow || []).includes(h));
+ return (
+ <option key={pk.id} value={pk.id} disabled={added}>
  {pk.name}
+ {added ? " (already allowed)" : ""}
  </option>
- ))}
+ );
+ })}
  </select>
  <button
  className="btn"
@@ -640,38 +657,26 @@ export function Profiles({
  <input
  placeholder="Add host..."
  value={addHost}
- onChange={(e) => setAddHost(e.target.value)}
+ onChange={(e) => {
+ setAddHost(e.target.value);
+ setAddHostNote("");
+ }}
  style={{ flex: 1 }}
  onKeyDown={(e) => {
  if (e.key !== "Enter") return;
  e.preventDefault();
- const h = addHost.trim().toLowerCase();
- if (!h) return;
- if ((edit.extra_allow || []).includes(h)) {
- setAddHost("");
- return;
- }
- setEdit({ ...edit, extra_allow: [...(edit.extra_allow || []), h] });
- setAddHost("");
+ addToList();
  }}
  />
  <button
  className="btn"
  type="button"
- onClick={() => {
- const h = addHost.trim().toLowerCase();
- if (!h) return;
- if ((edit.extra_allow || []).includes(h)) {
- setAddHost("");
- return;
- }
- setEdit({ ...edit, extra_allow: [...(edit.extra_allow || []), h] });
- setAddHost("");
- }}
+ onClick={addToList}
  >
  Add
  </button>
  </div>
+ {addHostNote ? <p className="muted">{addHostNote}</p> : null}
           <p className="muted">
             Save to apply allowlist changes. If this agent is running, DenyOut restarts it so the
             new allowlist takes effect.

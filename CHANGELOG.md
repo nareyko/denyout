@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Desktop app
+
+- Fixed: History and Home kept offering **Allow this site** for a site that was already allowed. They now show **Allowed**, **Allowed until HH:MM** or the agent's equivalent, with **Remove** beside it. An agent's block counts as allowed only if that agent has the site: the computer-wide list does not reach agents.
+- Changed: in the History drawer, **Always for this site** is now **Allow this site**, as everywhere else. For an agent's block **Allow once** is now **Allow for this run**, shown only while the agent runs. A silenced block shows **Silenced** with **Remove**. In Settings every entry is removed with **Remove**.
+- Fixed: allowing or removing the same site twice could restart protection and ask for your password again, and applying a pack that added nothing restarted a running agent.
+- Fixed: **Allow once** said it had allowed the site when nothing had changed (agent not running, or password prompt cancelled).
+- Fixed: a block still waiting for an answer is no longer asked about after you allow the site.
+
 ## 0.5.2 - Fewer false blocks under Protect computer (2026-12-12)
 
 **Ordinary browsing under Protect computer is no longer blocked as a leak, WebSockets work in Browse, and Claude Code and other Node tools can trust DenyOut.** Read the WebSocket note below before you rely on Browse. On Linux with Protect on, update the protection service after upgrading.
