@@ -27,6 +27,13 @@ func TestIsDenyoutDesktopOrProxyd(t *testing.T) {
 		{"/home/u/.local/bin/denyout-cli version", false},
 		{"/usr/bin/something else desktop", false},
 		{"", false},
+		// A folder or file called denyout among the arguments is not DenyOut.
+		{"bash -c cd ~/projects/denyout && make", false},
+		{"code /home/u/projects/denyout", false},
+		{"vim notes/denyout", false},
+		{"git -C /srv/denyout fetch", false},
+		{"less /usr/local/bin/denyout-cli desktop", false},
+		{"sh -c denyout-cli desktop", false},
 	}
 	for _, tc := range cases {
 		if got := isDenyoutDesktopOrProxyd(tc.args); got != tc.want {
@@ -40,6 +47,19 @@ func TestMatchDenyoutPIDsSkipsSelf(t *testing.T) {
 	got := matchDenyoutPIDs(ps, 42)
 	if len(got) != 1 || got[0] != 99 {
 		t.Fatalf("matchDenyoutPIDs=%v want [99]", got)
+	}
+}
+
+func TestIsDenyoutDesktopOrProxydInstallDirWithSpaces(t *testing.T) {
+	t.Setenv("DENYOUT_INSTALL_DIR", "/Users/Jane Doe/bin")
+	if !isDenyoutDesktopOrProxyd("/Users/Jane Doe/bin/denyout --open") {
+		t.Fatal("window under a directory with a space not matched")
+	}
+	if !isDenyoutDesktopOrProxyd("/Users/Jane Doe/bin/denyout-cli desktop") {
+		t.Fatal("tray under a directory with a space not matched")
+	}
+	if isDenyoutDesktopOrProxyd("code /Users/Jane Doe/bin/denyout") {
+		t.Fatal("editor matched")
 	}
 }
 
