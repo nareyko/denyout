@@ -1,4 +1,4 @@
-.PHONY: build test check canary lab accept m3 snapshot release-dry fmt-check vet-all lint race security-docker
+.PHONY: winres build test check canary lab accept m3 snapshot release-dry fmt-check vet-all lint race security-docker
 
 build:
 	go build -ldflags "-X main.version=dev" -o bin/denyout-cli ./cmd/denyout-cli
@@ -53,3 +53,7 @@ security-docker:
 # Soak/stress (SOAK_SECONDS=60 default), Docker only.
 soak-docker:
 	sh scripts/soak-docker.sh
+
+# Windows exe icon resources (icon only) from assets/brand/denyout.ico.
+winres:
+	./scripts/gen-winres.sh

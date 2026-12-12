@@ -44,6 +44,9 @@ cmd/denyout-desktop/frontend/node_modules/
 cmd/denyout-desktop/frontend/*.tsbuildinfo
 /build/bin/
 *.syso
+# Committed Windows icon resources (scripts/gen-winres.sh).
+!cmd/denyout/rsrc_windows_amd64.syso
+!cmd/denyout-cli/rsrc_windows_amd64.syso
 
 cmd/denyout-desktop/frontend/*.tsbuildinfo
 

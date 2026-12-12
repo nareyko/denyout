@@ -22,6 +22,8 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	_ = os.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// Toast icon lands in the user cache dir: keep it inside the temp tree.
+	_ = os.Setenv("XDG_CACHE_HOME", filepath.Join(dir, "cache"))
 
 	code := m.Run()
 	notify.CloseAll()
