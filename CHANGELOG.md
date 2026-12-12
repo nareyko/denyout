@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased - New design and protection service updates (0.5.1)
+## 0.5.1 - New design and protection service updates (2026-12-12)
 
 **New look, and a safe way to update the Linux protection service.** Settings are unchanged. Includes a security update of dependencies: on Linux with Protect on, the app tells you that the protection service is out of date and updates it when you click Update (below).
 
@@ -35,7 +35,7 @@
   ```
 
   `hostctl apply --uid "$(id -u)" --no-elevate` also updates it, and turns Protect on.
-- The service reports its revision in `hostctl caps` (`rev1`). This version does not replace a newer service, and does not reinstall the service from its own copy or from a `denyout-cli` that is not newer. Older apps (0.4.21 to 0.5.0) do not check this and can still replace a newer service with their own.
+- The service reports its revision in `hostctl caps` (`rev1`). This version does not replace a newer service, and does not reinstall the service from its own copy or from a `denyout-cli` that is not newer. Older apps (0.4.21 and earlier) do not check this and can still replace a newer service with their own.
 - **Fixed: web traffic could go out unfiltered for a moment while the service was reinstalled.** The installer now keeps it blocked until the new service has restored protection. The block clears itself about 30 seconds after the installer stops; see [known issues](docs/known-issues.md) to clear it at once.
 
 
