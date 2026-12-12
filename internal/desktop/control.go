@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/nareyko/denyout/internal/hostguard"
 	"github.com/nareyko/denyout/internal/notify"
 )
 
@@ -183,49 +185,114 @@ func (a *App) noteDeny(host string, reasons []string, redURL string, doNotify bo
 }
 
 func (a *App) persistAlwaysHostFrom(host, source string) error {
-	host = strings.TrimSpace(host)
-	if host == "" {
-		return fmt.Errorf("empty host")
-	}
-	if isIPLiteral(host) {
-		return fmt.Errorf("IP literals cannot be always-allowed while allow_ip_literals is false")
-	}
-	a.mu.Lock()
-	found := false
-	for _, h := range a.state.AlwaysAllowHosts {
-		if h == host {
-			found = true
-			break
+	return a.persistAlwaysHostsFrom([]string{host}, source)
+}
+
+// persistAlwaysHostsFrom adds hosts to Always allow as one change: with the root helper
+// that is one policy change and at most one administrator prompt, however many hosts.
+// A host is recorded as allowed only once the protector accepted it; if the change is
+// refused or fails, the settings stay as they were.
+func (a *App) persistAlwaysHostsFrom(hosts []string, source string) error {
+	var want []string
+	for _, h := range hosts {
+		h = strings.TrimSpace(h)
+		if h == "" {
+			return fmt.Errorf("empty host")
+		}
+		if isIPLiteral(h) {
+			return fmt.Errorf("IP literals cannot be always-allowed while allow_ip_literals is false")
+		}
+		if !slices.Contains(want, h) {
+			want = append(want, h)
 		}
 	}
-	added := !found
-	if !found {
-		a.state.AlwaysAllowHosts = append(a.state.AlwaysAllowHosts, host)
+	if len(want) == 0 {
+		return fmt.Errorf("empty host")
+	}
+	if a.managedLive() {
+		return a.persistManagedAlwaysHosts(want, source)
+	}
+
+	a.mu.Lock()
+	var added []string
+	for _, h := range want {
+		if !slices.Contains(a.state.AlwaysAllowHosts, h) {
+			a.state.AlwaysAllowHosts = append(a.state.AlwaysAllowHosts, h)
+			added = append(added, h)
+		}
 	}
 	st := a.state
 	sess := a.session
 	wasProxy := a.proxyd != nil
 	a.mu.Unlock()
 	if err := SaveState(st); err != nil {
+		a.dropAlwaysHosts(added)
 		return err
 	}
-	if added {
-		fields := map[string]any{"host": host}
+	switch {
+	case sess != nil:
+		for _, h := range want {
+			sess.AllowHost(h, "user_always")
+		}
+	case wasProxy:
+		// Protect computer without the root helper: Always-allow reaches proxyd only
+		// through DENYOUT_ALWAYS_ALLOW on a restart.
+		_ = a.stopComputerOpts(true, false)
+		if err := a.startComputer(); err != nil {
+			a.dropAlwaysHosts(added)
+			return err
+		}
+	}
+	logAlwaysAdds(added, source)
+	return nil
+}
+
+// persistManagedAlwaysHosts asks the root helper to allow hosts in one policy change.
+func (a *App) persistManagedAlwaysHosts(hosts []string, source string) error {
+	a.mu.Lock()
+	have := slices.Clone(a.state.AlwaysAllowHosts)
+	a.mu.Unlock()
+	var changes, added []string
+	for _, h := range hosts {
+		n, ok := hostguard.NormalizePolicyHost(h)
+		if !ok {
+			return fmt.Errorf("%q cannot be allowed", h)
+		}
+		if slices.Contains(have, n) || slices.Contains(added, n) {
+			continue
+		}
+		added = append(added, n)
+		changes = append(changes, "allow="+n)
+	}
+	if err := a.changeManagedPolicy(changes); err != nil {
+		return err
+	}
+	logAlwaysAdds(added, source)
+	return nil
+}
+
+// dropAlwaysHosts takes back hosts that were added to the settings but not applied.
+func (a *App) dropAlwaysHosts(hosts []string) {
+	if len(hosts) == 0 {
+		return
+	}
+	a.mu.Lock()
+	a.state.AlwaysAllowHosts = slices.DeleteFunc(a.state.AlwaysAllowHosts, func(h string) bool {
+		return slices.Contains(hosts, h)
+	})
+	st := a.state
+	a.mu.Unlock()
+	_ = SaveState(st)
+}
+
+func logAlwaysAdds(hosts []string, source string) {
+	for _, h := range hosts {
+		fields := map[string]any{"host": h}
 		if s := strings.TrimSpace(source); s != "" {
 			fields["source"] = s
 		}
 		LogBlock("always_allow_add", fields)
 	}
-	if sess != nil {
-		sess.AllowHost(host, "user_always")
-		return nil
-	}
-	// Protect computer: Always-allow must reach live proxyd (DENYOUT_ALWAYS_ALLOW).
-	if wasProxy {
-		_ = a.stopComputerOpts(true, false)
-		return a.startComputer()
-	}
-	return nil
 }
 
 func (a *App) removeAlwaysHost(host string) error {

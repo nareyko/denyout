@@ -236,6 +236,41 @@ func TestPolicySetRestartsTheProxyWhileOn(t *testing.T) {
 	}
 }
 
+// Bulk allow is one policy-set. It needs an administrator as soon as one host is new,
+// and once authorised it switches the proxy over without stopping it or the rules.
+func TestBulkPolicySetNeedsAdminAndDoesNotStopTheProxy(t *testing.T) {
+	bulk := []string{"allow=old.example", "allow=a.example", "allow=b.example"}
+	calls := stubFx(t)
+	testPolicy.Allow = []string{"old.example"}
+	setApplied(Spec{ProxyPort: 18443, UID: 1000}, true)
+	if _, err := executeHelperRequest(Request{Verb: "policy-set", UID: 1000, Changes: bulk}); !errors.Is(err, ErrAuthorizationRequired) {
+		t.Fatalf("owner bulk allow: err=%v, want authorisation required", err)
+	}
+	if len(*calls) != 0 || !slices.Equal(testPolicy.Allow, []string{"old.example"}) {
+		t.Fatalf("refused bulk allow had effects: %v %v", *calls, testPolicy.Allow)
+	}
+	if _, err := executeHelperRequest(Request{Verb: "policy-set", Root: true, UID: 1000, Changes: bulk}); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range []string{"old.example", "a.example", "b.example"} {
+		if !slices.Contains(testPolicy.Allow, h) {
+			t.Fatalf("%s missing: %v", h, testPolicy.Allow)
+		}
+	}
+	n := 0
+	for _, c := range *calls {
+		switch c {
+		case "startProxy":
+			n++
+		case "stopProxy", "remove", "clearApplied":
+			t.Fatalf("policy change interrupted filtering: %v", *calls)
+		}
+	}
+	if n != 1 {
+		t.Fatalf("want one proxy switch, calls %v", *calls)
+	}
+}
+
 func TestExpiredTimedAllowIsRemoved(t *testing.T) {
 	calls := stubFx(t)
 	now := time.Now()
