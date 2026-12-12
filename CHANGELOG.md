@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed (Linux, macOS): installing or updating DenyOut could close unrelated programs. Any process with a file or folder named `denyout` among its arguments (an editor, a shell, a git command) was taken for an old copy of DenyOut and ended. Only DenyOut's own programs are stopped now.
+
 ## 0.5.1 - New design and protection service updates (2026-12-12)
 
 **New look, and a safe way to update the Linux protection service.** Settings are unchanged. Includes a security update of dependencies: on Linux with Protect on, the app tells you that the protection service is out of date and updates it when you click Update (below).
