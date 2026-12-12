@@ -619,10 +619,50 @@ td .row-actions {
 
 .modal {
   width: min(440px, calc(100% - 32px));
+  /* A dialog never outgrows the window: the body scrolls instead. */
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--bg);
   border-radius: var(--r-card);
   padding: 24px;
   box-shadow: 0 12px 40px rgba(3, 28, 63, 0.25);
+}
+
+/* The buttons that close a dialog stay on screen while its body scrolls. */
+.modal > .row-actions:last-child {
+  position: sticky;
+  bottom: -24px;
+  margin: 12px -24px -24px;
+  padding: 12px 24px;
+  background: var(--bg);
+  border-top: 1px solid var(--grey-max-10);
+}
+
+.modal.setup {
+  width: min(600px, calc(100% - 32px));
+}
+
+.modal.setup summary {
+  cursor: pointer;
+  margin-bottom: 10px;
+  color: var(--blue-max);
+}
+
+.modal.jump {
+  display: flex;
+  flex-direction: column;
+}
+
+.modal.jump > * {
+  flex-shrink: 0;
+}
+
+.modal.jump > .jump-list {
+  flex-shrink: 1;
+  min-height: 0;
+  overflow-y: auto;
+  align-content: start;
 }
 
 .modal h2 {
