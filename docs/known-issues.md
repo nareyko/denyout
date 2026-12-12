@@ -28,6 +28,13 @@ Short honest list. Full discussion: [GitHub Issues](https://github.com/nareyko/d
 
 16. **Linux: web traffic is blocked for a moment while the protection service is updated or reinstalled.** The installer blocks your account's web traffic until the new service has restored Protect, so nothing goes out unfiltered. The block clears itself about 30 seconds after the installer stops, also if it was killed. To clear it at once: `sudo nft delete table inet denyout_handover`. Protect Off and uninstall also remove it. An app from before 0.5.1 (0.4.21 included) does not check the service revision and can still replace a newer service with its older one; update the app, then click Update in Problems.
 
+17. **Linux: Node tools need a new login after Protect is turned on.** Node, and tools built on it such as Claude Code, ignore the system certificate store, so under Protect they fail with `UNABLE_TO_VERIFY_LEAF_SIGNATURE`. While Protect is on, the desktop app sets `NODE_EXTRA_CA_CERTS=/var/lib/denyout/ca.crt` for your account (`~/.config/environment.d/95denyout-node-ca.conf` and `systemctl --user set-environment`). This adds the DenyOut certificate to Node's own roots and replaces nothing. It cannot change programs that are already running:
+    - Log out and back in for terminals and desktop apps to see it. New systemd user units see it at once; a service that is already running needs a restart.
+    - Cron jobs, SSH and text console logins, containers, `sudo` and other users do not read these files. Set the variable there yourself.
+    - After Protect is off, programs started earlier may keep the variable until you log out. The certificate's private key stays readable by root only.
+    - If `NODE_EXTRA_CA_CERTS` is already set, DenyOut leaves it alone: add `/var/lib/denyout/ca.crt` to your file. A shell startup file (`.bashrc`, `.profile`) that sets it wins over DenyOut's value.
+    - It is the desktop app that does this. With only `denyout-cli`, set the variable yourself. macOS and Windows are unchanged: Protect does not set it there.
+
 15. **Small items:** a short HTTP/1.0 request can stall the first read for a moment; passthrough tunnels are not closed on proxy shutdown.
 
 ## Reporting

@@ -1,6 +1,7 @@
 package run
 
 import (
+	"github.com/nareyko/denyout/internal/hostguard"
 	"github.com/nareyko/denyout/internal/proxy"
 	"os"
 	"path/filepath"
@@ -38,6 +39,30 @@ func TestTrustBundleUsesSystemRootsWithoutUserBundle(t *testing.T) {
 	systemCAFiles = nil
 	if p := trustBundle(nil, session); p != session {
 		t.Errorf("without roots want the session CA file, got %s", p)
+	}
+}
+
+// Protect's certificate in NODE_EXTRA_CA_CERTS must not count as the user's own root
+// bundle: that would drop the system roots.
+func TestTrustBundleKeepsSystemRootsWithProtectCA(t *testing.T) {
+	dir := t.TempDir()
+	system := filepath.Join(dir, "system.pem")
+	session := filepath.Join(dir, "ca.crt")
+	for p, body := range map[string]string{system: "SYSTEM-ROOT", session: "SESSION-CA"} {
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := systemCAFiles
+	systemCAFiles = []string{system}
+	defer func() { systemCAFiles = old }()
+
+	got, err := os.ReadFile(trustBundle([]string{"NODE_EXTRA_CA_CERTS=" + hostguard.ManagedCACert}, session))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), "SYSTEM-ROOT") {
+		t.Fatalf("system roots dropped: %q", got)
 	}
 }
 

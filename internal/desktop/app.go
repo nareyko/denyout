@@ -94,6 +94,7 @@ type App struct {
 	managedMu          sync.Mutex               // one helper operation at a time (managed.go)
 	managedSeen        *hostguard.ManagedStatus // helper's last report; guarded by managedMu
 	trustMu            sync.Mutex               // one browser trust change at a time (browser_trust.go)
+	nodeCANote         string                   // what to tell about Node tools (node_ca.go); under mu
 	trustErr           string                   // last logged browser trust failure; guarded by trustMu
 	certutilNoted      atomic.Bool              // user was told certutil is missing
 	offerCertutil      bool                     // next enable may install certutil; guarded by mu

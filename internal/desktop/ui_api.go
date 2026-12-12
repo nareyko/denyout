@@ -84,12 +84,13 @@ type UISnapshot struct {
 	SyncEnabled         bool            `json:"sync_enabled"`
 	ComputerAvailable   bool            `json:"computer_available"`
 	AgentsRunning       int             `json:"agents_running"`
-	ThreatListsWarn     bool            `json:"threat_lists_warn"` // lists on but missing/stale (not Protect failure)
-	HelperOutdated      bool            `json:"helper_outdated"`   // Linux protection service older than this app needs
-	Notice              string          `json:"notice,omitempty"`  // one-shot in-app note (e.g. legacy Session cleared)
-	QuietWhileAway      bool            `json:"quiet_while_away"`  // Stay quiet while locked/idle (default on)
-	Away                bool            `json:"away"`              // currently treated as Away
-	AwayUnread          int             `json:"away_unread"`       // suppressed prompts while Away
+	ThreatListsWarn     bool            `json:"threat_lists_warn"`      // lists on but missing/stale (not Protect failure)
+	HelperOutdated      bool            `json:"helper_outdated"`        // Linux protection service older than this app needs
+	NodeCANote          string          `json:"node_ca_note,omitempty"` // Linux, while Protect is on
+	Notice              string          `json:"notice,omitempty"`       // one-shot in-app note (e.g. legacy Session cleared)
+	QuietWhileAway      bool            `json:"quiet_while_away"`       // Stay quiet while locked/idle (default on)
+	Away                bool            `json:"away"`                   // currently treated as Away
+	AwayUnread          int             `json:"away_unread"`            // suppressed prompts while Away
 	AwayDigest          *AwayDigestView `json:"away_digest,omitempty"`
 	NotifySnoozeUntil   string          `json:"notify_snooze_until,omitempty"` // RFC3339 if active
 	NotifySnoozeActive  bool            `json:"notify_snooze_active"`
@@ -133,9 +134,10 @@ type ProblemsView struct {
 	ClipboardOK         bool        `json:"clipboard_ok"`
 	HelperOK            bool        `json:"helper_ok"`
 	ProtectionOn        bool        `json:"protection_on"`
-	Unhealthy           bool        `json:"unhealthy"`         // Protect intended on but broken
-	ThreatListsWarn     bool        `json:"threat_lists_warn"` // enabled lists missing/stale (not Protect failure)
-	HelperOutdated      bool        `json:"helper_outdated"`   // Linux protection service older than this app needs
+	Unhealthy           bool        `json:"unhealthy"`              // Protect intended on but broken
+	ThreatListsWarn     bool        `json:"threat_lists_warn"`      // enabled lists missing/stale (not Protect failure)
+	HelperOutdated      bool        `json:"helper_outdated"`        // Linux protection service older than this app needs
+	NodeCANote          string      `json:"node_ca_note,omitempty"` // Linux, while Protect is on
 	LogDir              string      `json:"log_dir"`
 	AuditPath           string      `json:"audit_path"`
 	Status              string      `json:"status"`

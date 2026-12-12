@@ -38,6 +38,10 @@ func TestMain(m *testing.M) {
 	// Dialog texts must not depend on what is installed where the tests run.
 	certutilPackageNeeded = func() string { return "" }
 
+	// Nor may they reach the developer's systemd, or depend on this machine's
+	// environment files.
+	isolateNodeCA()
+
 	code := m.Run()
 	notify.CloseAll()
 	if n := countDenyOutNotifySend(); n > 0 {

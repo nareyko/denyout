@@ -45,6 +45,7 @@ func (a *App) GetProblems() ProblemsView {
 		Unhealthy:           unhealthy,
 		ThreatListsWarn:     a.threatNeedsAttentionLocked(),
 		HelperOutdated:      outdated,
+		NodeCANote:          a.nodeCANote,
 		LogDir:              LogDir(),
 		AuditPath:           AuditLogPath(),
 		Status:              a.status,

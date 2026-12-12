@@ -159,6 +159,7 @@ func (a *App) GetUISnapshot() UISnapshot {
 		AgentsRunning:      agentsRunning,
 		ThreatListsWarn:    a.threatNeedsAttentionLocked(),
 		HelperOutdated:     outdated,
+		NodeCANote:         a.nodeCANote,
 		Notice:             strings.TrimSpace(a.legacySessionNote),
 		QuietWhileAway:     !a.state.QuietWhileAwayOff,
 		Away:               a.isAwayLocked(),

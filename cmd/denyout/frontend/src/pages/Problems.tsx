@@ -388,6 +388,13 @@ export function Problems({
         </section>
       ) : null}
 
+      {p.node_ca_note && p.protection_on ? (
+        <section className="card">
+          <h2>Node tools</h2>
+          <p className="muted">{p.node_ca_note}</p>
+        </section>
+      ) : null}
+
       {p.update_available && (
         <section className="card">
           <h2>Update available</h2>

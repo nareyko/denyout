@@ -467,6 +467,12 @@ export function Home({
  </section>
  )}
 
+ {snap?.node_ca_note && snap.protection_on ? (
+   <p className="notice-box" style={{ marginTop: 0 }}>
+     {snap.node_ca_note}
+   </p>
+ ) : null}
+
  {snap?.notice ? (
  <p className="notice-box" style={{ marginTop: 0 }}>
  {snap.notice}{" "}
