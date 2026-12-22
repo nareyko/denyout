@@ -5,6 +5,7 @@
 #
 #   sh scripts/desktop-docker-test.sh [tag]        # default: latest prerelease-or-release tag
 #   DESKTOP_TEST_IMAGE=ubuntu:24.04 sh scripts/desktop-docker-test.sh v0.4.14-rc2
+#   RELEASE_DIR=<dir> sh scripts/desktop-docker-test.sh <tag>   # archives from a directory (an unpublished release)
 #
 # Plan: denyout-hq docs/qa/ubuntu-desktop-docker-test-plan.md (D1, D1b, D2, D3, D7).
 set -eu
@@ -16,6 +17,7 @@ FAIL=0
 run_case() { # name script-arg
   echo "##### $1"
   docker run --rm -e DENYOUT_VERSION="$TAG" \
+    ${RELEASE_DIR:+-v "$RELEASE_DIR:/release:ro" -e DENYOUT_BASE_URL=file:///release} \
     -v "$ROOT/install.sh:/install.sh:ro" \
     -v "$ROOT/scripts/docker/desktop-test.sh:/t.sh:ro" \
     "$IMAGE" bash /t.sh "$2" || FAIL=1

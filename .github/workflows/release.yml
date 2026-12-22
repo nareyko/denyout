@@ -7,14 +7,20 @@ on:
 
 # The release is a draft until every asset is attached and checked, so installers,
 # which follow "latest", never see half of one:
+#   ci          runs every CI check on the tagged commit
 #   goreleaser  creates the draft with the CLI archives
 #   desktop     release-desktop.yml adds the GUI archives (signed as that workflow)
+#   test-draft  installs the draft's own archives in containers: desktop, Protect, upgrades
 #   publish     verifies all of it, then publishes and starts the install tests
 permissions:
   contents: read
 
 jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
   goreleaser:
+    needs: ci
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -47,8 +53,27 @@ jobs:
       id-token: write
     uses: ./.github/workflows/release-desktop.yml
 
-  publish:
+  test-draft:
     needs: [goreleaser, desktop]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: write # a draft is visible only with write access; nothing is uploaded here
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/release"
+          chmod -R a+rX "$RUNNER_TEMP/release"
+      - name: Install, Protect On/Off, helper exploits and upgrades
+        run: RELEASE_DIR="$RUNNER_TEMP/release" sh scripts/release-draft-test.sh "$GITHUB_REF_NAME"
+
+  publish:
+    needs: [goreleaser, desktop, test-draft]
     runs-on: ubuntu-latest
     permissions:
       contents: write
