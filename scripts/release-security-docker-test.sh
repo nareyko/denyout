@@ -12,7 +12,8 @@ TAG="${1:-}"
 case "$(uname -m)" in x86_64|amd64) A=amd64 ;; aarch64|arm64) A=arm64 ;; *) echo "unsupported arch $(uname -m)" >&2; exit 2 ;; esac
 VER="${TAG#v}"
 ARCHIVE="denyout-cli_${VER}_linux_${A}.tar.gz"
-BASE="https://github.com/nareyko/denyout/releases/download/${TAG}"
+BASE="${RELEASE_DIR:+file://$RELEASE_DIR}"   # an unpublished release in a directory
+BASE="${BASE:-https://github.com/nareyko/denyout/releases/download/${TAG}}"
 W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
 curl -fsSL -o "$W/$ARCHIVE" "$BASE/$ARCHIVE"
 curl -fsSL -o "$W/SHA256SUMS" "$BASE/SHA256SUMS"

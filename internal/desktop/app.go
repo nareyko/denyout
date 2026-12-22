@@ -130,7 +130,7 @@ func applyNotifyPrefs(st State) {
 
 // NewApp constructs a desktop app from options and persisted state.
 func NewApp(opts Options) *App {
-	a := &App{opts: opts, state: LoadState(), status: "Off", wraps: map[string]*wrapProc{}, asks: newAskFlight()}
+	a := &App{opts: opts, state: loadStateReported(), status: "Off", wraps: map[string]*wrapProc{}, asks: newAskFlight()}
 	applyNotifyPrefs(a.state)
 	hostguard.SetFailPolicy(protectstate.FailPolicy(a.state.FailPolicy))
 	a.initPresence()

@@ -34,6 +34,7 @@ func (a *App) RunTray(ctx context.Context) error {
 
 func (a *App) runTray(ctx context.Context) error {
 	tray := systray.New()
+	guard := &trayGuard{remove: tray.Remove}
 	tray.SetIcon(iconIdlePNG)
 	tray.SetTooltip("DenyOut - Off")
 	tray.SetAppName("DenyOut")
@@ -75,7 +76,7 @@ func (a *App) runTray(ctx context.Context) error {
 	})
 	menu.AddSeparator()
 
-	menu.Add("Quit DenyOut", func() { a.trayQuit(tray) })
+	menu.Add("Quit DenyOut", func() { a.trayQuit(guard) })
 
 	// Notify once when protection transitions into degraded (proxy lost, redirect pulled).
 	degradeTracker := &protectstate.Tracker{OnDegraded: func(tr protectstate.Transition) {
@@ -92,13 +93,9 @@ func (a *App) runTray(ctx context.Context) error {
 		for {
 			select {
 			case <-ctx.Done():
-				a.stopAllKeepRestore()
-				a.stopAllWrapsOpts("", true)
-				a.stopProtect()
-				tray.Remove()
-				return
+				return // stopped and removed below
 			case <-t.C:
-				a.trayTick(tray, ti, degradeTracker)
+				a.trayTick(tray, guard, ti, degradeTracker)
 			}
 		}
 	}()
@@ -112,7 +109,7 @@ func (a *App) runTray(ctx context.Context) error {
 		a.stopAllKeepRestore()
 		a.stopAllWrapsOpts("", true)
 		a.stopProtect()
-		tray.Remove()
+		guard.Remove()
 		return nil
 	case err := <-errCh:
 		a.stopAllKeepRestore()
@@ -159,7 +156,7 @@ func (a *App) trayLeftClick() {
 	a.RequestOpenUI("home")
 }
 
-func (a *App) trayQuit(tray *systray.SystemTray) {
+func (a *App) trayQuit(guard *trayGuard) {
 	// Wails: in-app quit modal (works without zenity). Native fallback otherwise.
 	if a.opts.OpenUI != nil {
 		a.RequestOpenUI("quit")
@@ -177,12 +174,12 @@ func (a *App) trayQuit(tray *systray.SystemTray) {
 	}
 	a.stopAllWrapsOpts("Quit", true)
 	a.stopProtect()
-	tray.Remove()
+	guard.Remove()
 	os.Exit(0)
 }
 
 // trayTick snapshots app state and applies the pure trayView to the tray.
-func (a *App) trayTick(tray *systray.SystemTray, ti trayItems, degradeTracker *protectstate.Tracker) {
+func (a *App) trayTick(tray *systray.SystemTray, guard *trayGuard, ti trayItems, degradeTracker *protectstate.Tracker) {
 	mode := a.currentMode()
 	a.mu.Lock()
 	st := a.status
@@ -211,5 +208,5 @@ func (a *App) trayTick(tray *systray.SystemTray, ti trayItems, degradeTracker *p
 		in.UndoActive = a.undoOfferActive()
 	}
 	in.WrapsRunning = a.runningWrapCount() > 0
-	applyTrayModel(trayView(in), tray, ti)
+	guard.update(func() { applyTrayModel(trayView(in), tray, ti) })
 }

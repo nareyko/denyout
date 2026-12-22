@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/nareyko/denyout/internal/appstate"
 	"github.com/nareyko/denyout/internal/notify"
 )
 
@@ -59,7 +60,7 @@ func Install(opts Options) error {
 
 // installPrepareState shapes desktop.json for Install (also used by tests).
 func installPrepareState() (State, error) {
-	prev := LoadState()
+	prev, loadErr := appstate.LoadStateChecked()
 	upgrade := prev.SetupDone
 
 	st := prev
@@ -88,6 +89,9 @@ func installPrepareState() (State, error) {
 		return st, err
 	}
 	ClearLastError()
+	if loadErr != nil {
+		RecordError("settings", loadErr.Error())
+	}
 	notify.SetEnabled(true)
 	applyNotifyPrefs(st)
 	return st, nil
