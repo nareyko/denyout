@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fixed: the desktop app no longer crashes on exit, or when the desktop session ends before it does (Linux).
+- Fixed: a damaged settings file no longer resets your settings without a word. DenyOut uses the last saved copy, keeps the damaged file next to it as `desktop.json.damaged`, and says so in Problems.
+
 ## 0.5.3 - Certificate trust stays put; allow controls say what they do (2026-12-12)
 
 **Node tools such as Claude Code keep trusting DenyOut when Protect is switched off and on, DenyOut tells you when a program refuses its certificate, and the Allow controls now do what they say.** On Linux with Protect on, update the protection service after upgrading.

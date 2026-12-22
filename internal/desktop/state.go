@@ -39,6 +39,15 @@ var (
 	effectiveReaskIntervalSec   = appstate.EffectiveReaskIntervalSec
 )
 
+// loadStateReported loads the state and records a damaged file for the Problems screen.
+func loadStateReported() State {
+	st, err := appstate.LoadStateChecked()
+	if err != nil {
+		RecordError("settings", err.Error())
+	}
+	return st
+}
+
 // StatePath returns the desktop state file path.
 func StatePath() string { return appdata.StatePath() }
 

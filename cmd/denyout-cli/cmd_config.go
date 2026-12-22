@@ -25,9 +25,12 @@ func cmdConfig(args []string) int {
 			return 2
 		}
 	}
-	st := appstate.LoadState()
+	st, loadErr := appstate.LoadStateChecked()
 	vals := settings.Resolve(st, os.Getenv, nil)
 	problems := settings.Validate(st)
+	if loadErr != nil {
+		problems = append([]error{loadErr}, problems...)
+	}
 	if jsonOut {
 		type row struct {
 			Key    string          `json:"key"`

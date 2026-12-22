@@ -4,6 +4,7 @@ package appstate
 
 import (
 	"encoding/json"
+	"fmt"
 	"github.com/nareyko/denyout/internal/appdata"
 	"github.com/nareyko/denyout/internal/protectstate"
 	"os"
@@ -172,16 +173,49 @@ func DefaultState() State {
 
 // LoadState reads desktop state (defaults if missing).
 func LoadState() State {
-	st := DefaultState()
-	b, err := os.ReadFile(appdata.StatePath())
-	if err != nil {
-		return st
-	}
-	_ = json.Unmarshal(b, &st)
-	migrate(&st, b)
-	st.FailPolicy = NormalizeFailPolicy(st.FailPolicy)
+	st, _ := LoadStateChecked()
 	return st
 }
+
+// LoadStateChecked is LoadState that also reports an unreadable file. The state is
+// usable either way: a damaged file is replaced by the last saved copy, if there is one.
+// It writes nothing; the next SaveState keeps the damaged file (see DamagedPath).
+func LoadStateChecked() (State, error) {
+	path := appdata.StatePath()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return DefaultState(), nil
+		}
+		return DefaultState(), fmt.Errorf("settings could not be read, using defaults: %w", err)
+	}
+	st, err := parseState(b)
+	if err == nil {
+		return st, nil
+	}
+	if json.Valid(b) { // a wrong value: every other setting was read
+		return st, fmt.Errorf("a setting in %s has a wrong value and was ignored: %w", path, err)
+	}
+	if bak, berr := os.ReadFile(backupPath(path)); berr == nil {
+		if saved, perr := parseState(bak); perr == nil {
+			return saved, fmt.Errorf("the settings file was damaged (%w). The last saved copy is in use. The damaged file will be kept as %s", err, DamagedPath())
+		}
+	}
+	return st, fmt.Errorf("the settings file was damaged (%w) and there is no copy. Defaults are in use, so check Protect and your allowed sites. The damaged file will be kept as %s", err, DamagedPath())
+}
+
+func parseState(b []byte) (State, error) {
+	st := DefaultState()
+	err := json.Unmarshal(b, &st)
+	migrate(&st, b)
+	st.FailPolicy = NormalizeFailPolicy(st.FailPolicy)
+	return st, err
+}
+
+func backupPath(path string) string { return path + ".bak" }
+
+// DamagedPath is where SaveState keeps an unreadable settings file before replacing it.
+func DamagedPath() string { return appdata.StatePath() + ".damaged" }
 
 func jsonHasKey(b []byte, key string) bool {
 	var raw map[string]json.RawMessage
@@ -207,7 +241,23 @@ func SaveState(st State) error {
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(path, append(b, '\n'), 0o600)
+	b = append(b, '\n')
+	if old, err := os.ReadFile(path); err == nil {
+		if _, perr := parseState(old); perr != nil {
+			if err := writeFileAtomic(DamagedPath(), old, 0o600); err != nil {
+				return fmt.Errorf("keep the damaged settings file: %w", err)
+			}
+		}
+	}
+	if err := writeFileAtomic(path, b, 0o600); err != nil {
+		return err
+	}
+	// The copy holds the same data, so signing out leaves no token behind in it. An older
+	// copy is worse than none.
+	if err := writeFileAtomic(backupPath(path), b, 0o600); err != nil {
+		_ = os.Remove(backupPath(path))
+	}
+	return nil
 }
 
 // writeFileAtomic writes via a unique temp file in the same directory, fsyncs,
