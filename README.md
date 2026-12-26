@@ -2,11 +2,17 @@
 
 # DenyOut
 
-**Free seatbelt for your laptop or AI agents: Protect this computer (outbound web while On) or wrap one process - secret-looking URLs and unsafe destinations blocked.**
+**Free open source tool that stops AI agents and other programs from sending secrets to the network. It checks outgoing web requests on your computer and blocks links that look like they carry secrets, and unsafe destinations.**
 
-Site: [https://denyout.com](https://denyout.com) - Canon GitHub (planned): [`nareyko/denyout`](https://github.com/nareyko/denyout)
+Site: [https://denyout.com](https://denyout.com)
 
-Agents that can read untrusted text, see sensitive data, and reach the network form a [lethal trifecta](https://arviser.com/guides/lethal-trifecta). DenyOut puts a local policy proxy on the path: **Protect computer** defaults to **Safe desktop** (web works. Secret-looking links blocked). **My agents** wraps python/CLI tools under an allowlist with rare Ask. Whole-PC **Agents only** is intentional (confirm). Audit stays on-device. See [CHANGELOG](CHANGELOG.md).
+Agents that can read untrusted text, see sensitive data, and reach the network form a [lethal trifecta](https://arviser.com/guides/lethal-trifecta). DenyOut runs a local proxy that checks requests against a policy.
+
+- **Protect computer** covers outbound web traffic of the current user. In the default **Safe desktop** mode the web works as usual and links that look like they carry secrets are blocked.
+- **My agents** runs Python and command line tools with a list of allowed destinations and sometimes asks you.
+- **Agents only** applies the list to the whole computer and needs a confirmation.
+
+The audit log stays on your computer. See [CHANGELOG](CHANGELOG.md).
 
 ```bash
 # Linux / macOS - silent; auto-detects Desktop (GUI) vs Server (headless)
@@ -39,7 +45,7 @@ Windows: download `denyout-cli_<version>_windows_amd64.zip` from [Releases](http
 
 ## Status
 
-**Protect computer (Safe desktop)** is the primary desktop path. **My agents** wraps AI/tools. Admin failure stays Off (no silent Session). Remaining for the Dec 1 bet: timed **M4** install on three OS (the `m4-smoke` workflow measures it on hosted runners). See [Platform support](#platform-support).
+**Protect computer (Safe desktop)** is the primary desktop path. **My agents** wraps AI/tools. Admin failure stays Off (no silent Session). See [Platform support](#platform-support).
 
 ## Platform support
 
@@ -92,7 +98,7 @@ Normative claims: [`docs/10-security-boundaries.md`](docs/10-security-boundaries
 
 ## One-line pitch
 
-> DenyOut is a free seatbelt for your computer or AI agents: secret-looking URLs and unsafe destinations are blocked while protection is On.
+> DenyOut is a free tool that blocks secret-looking URLs and unsafe destinations while protection is On.
 
 ## Author
 
