@@ -1,0 +1,34 @@
+version: 2
+# Product names, identifiers and plain tech loans found in the docs. Checked by lexaudit in CI.
+locale_loans:
+  - AgentFence
+  - AgentGuard
+  - Authenticode
+  - AutostartAsked
+  - ClientHello
+  - ComputerEnabled
+  - DenyOut-owned
+  - DetachDesktop
+  - EmitAction
+  - Forcepoint
+  - HuggingFace
+  - InstallHelper
+  - LaunchAgent
+  - LaunchDaemon
+  - QUIC-MITM’d
+  - Semver-like
+  - T-EXFIL-ALLOWED-HOST
+  - adblocking
+  - allowlist-over-blocklist
+  - allowlisting
+  - allowlists
+  - automatable
+  - blackholing
+  - blocklists
+  - checkmarks
+  - entrypoints
+  - monospace-friendly
+  - not-unbypassable
+  - scriptable
+  - staticcheck
+  - systemd-sysusers

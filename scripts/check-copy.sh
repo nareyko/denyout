@@ -1,56 +1,37 @@
 #!/usr/bin/env bash
-# Anti-AI / symbol hygiene for product copy: docs + desktop UI + notify strings.
+# Product copy gates: docs, desktop UI and notify strings.
+# 1. Typography (vendored script, no outside tools). Counts may not go up (scripts/typography-baseline.json).
+# 2. lexaudit from PyPI, pinned (pip install lexaudit==0.4.4, or uvx). Fails on unknown words not in scripts/lexaudit-allowlist.yaml.
+# 3. prose-hygiene pattern check, only when the private toolkit is present (local runs).
+# Refresh the baseline after cleaning text: node scripts/check-typography.mjs --ascii --baseline=scripts/typography-baseline.json --update-baseline <same paths>
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-PH="${PROSE_HYGIENE:-$HOME/projects/prose-hygiene/bin/prose-hygiene.mjs}"
-if [[ ! -f "$PH" ]]; then
-  if [[ -n "${CI:-}" ]]; then
-    # Optional CI clone of prose-hygiene; soft-skip if unavailable.
-    clone_url="https://github.com/nareyko/prose-hygiene.git"
-    if [[ -n "${PROSE_HYGIENE_TOKEN:-}" ]]; then
-      clone_url="https://x-access-token:${PROSE_HYGIENE_TOKEN}@github.com/nareyko/prose-hygiene.git"
-    fi
-    if ! git clone --depth 1 "$clone_url" /tmp/prose-hygiene 2>/tmp/ph-clone.err; then
-      echo "WARN: prose-hygiene clone failed. Skip copy-hygiene in CI." >&2
-      cat /tmp/ph-clone.err >&2 || true
-      echo "Set secret PROSE_HYGIENE_TOKEN (read access) if the tool is not public." >&2
-      exit 0
-    fi
-    PH=/tmp/prose-hygiene/bin/prose-hygiene.mjs
-  else
-    echo "prose-hygiene missing at $PH (clone ~/projects/prose-hygiene)" >&2
-    exit 1
-  fi
-fi
+LEXAUDIT_VERSION="${LEXAUDIT_VERSION:-0.4.4}"
+PATHS=(docs README.md SECURITY.md CHANGELOG.md internal/desktop internal/notify cmd/denyout/frontend/src cmd/denyout/frontend/index.html)
 
-echo "== typography: docs =="
-node "$PH" typography --check --strict --ext=.md docs README.md SECURITY.md CHANGELOG.md
+echo "== typography (vendored, baseline ratchet) =="
+node scripts/check-typography.mjs --ascii --baseline=scripts/typography-baseline.json "${PATHS[@]}"
 
-echo "== typography: desktop Go UI =="
-node "$PH" typography --check --strict --ext=.go internal/desktop internal/notify
-
-echo "== typography: Wails frontend + static =="
-node "$PH" typography --check --strict --ext=.tsx,.ts,.html \
-  cmd/denyout/frontend/src \
-  cmd/denyout/frontend/index.html \
-  internal/desktop/static
-
-echo "== prose-hygiene patterns (docs blockers) =="
-node "$PH" check --fail-on=blocker --ext=.md docs README.md SECURITY.md
-
-echo "== semicolon scan (docs + README; report) =="
-set +e
-SEMI=$(node "$PH" check --ext=.md docs README.md SECURITY.md CHANGELOG.md 2>&1 | grep -c 'semicolon-density' || true)
-set -e
-echo "semicolon-density hits: ${SEMI:-0} (fix stacked ';' in English to periods)"
-
-if command -v uvx >/dev/null 2>&1; then
-  echo "== lexaudit (docs, detection) =="
-  uvx lexaudit audit --path docs --locale en --check || true
+echo "== lexaudit ${LEXAUDIT_VERSION} (docs) =="
+if command -v lexaudit >/dev/null 2>&1; then
+  LEX=(lexaudit)
+elif command -v uvx >/dev/null 2>&1; then
+  LEX=(uvx --from "lexaudit==${LEXAUDIT_VERSION}" lexaudit)
 else
-  echo "uvx not found; skip lexaudit"
+  echo "Neither lexaudit nor uvx found. Run: pip install lexaudit==${LEXAUDIT_VERSION}" >&2
+  exit 1
+fi
+"${LEX[@]}" audit --path docs --locale en --check --no-html \
+  --glossary scripts/lexaudit-allowlist.yaml --no-fetch-dicts
+
+PH="${PROSE_HYGIENE:-$HOME/projects/prose-hygiene/bin/prose-hygiene.mjs}"
+if [[ -f "$PH" ]]; then
+  echo "== prose-hygiene patterns (docs blockers, local only) =="
+  node "$PH" check --fail-on=blocker --ext=.md docs README.md SECURITY.md
+else
+  echo "prose-hygiene not present, skipping pattern check (typography and lexaudit still ran)."
 fi
 
 echo "OK: product copy gates passed"

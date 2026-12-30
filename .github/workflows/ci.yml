@@ -170,13 +170,13 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
-      - name: prose-hygiene (docs + app UI symbols)
-        env:
-          CI: "1"
-        run: |
-          chmod +x scripts/check-copy.sh
-          # CI clone path is set inside the script when CI=1
-          bash scripts/check-copy.sh
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: "3.12"
+      - name: Install lexaudit (pinned)
+        run: pip install "lexaudit==0.4.4"
+      - name: Copy hygiene (typography, lexaudit)
+        run: bash scripts/check-copy.sh
 
   supply-chain:
     # Dependency integrity + known-vulnerability checks (read-only, no secrets).
